@@ -364,7 +364,7 @@ function jobModal(){
   });
   if(isStaff()){
     var have={}; j.steps.forEach(function(s){have[s.process_name]=1;});
-    var avail=S.processes.filter(function(p){return p.active&&allowedProc(p)&&!have[p.name];});
+    var avail=S.processes.filter(function(p){return p.active&&allowedProc(p)&&(isStaff()?p.department===S.dept:true)&&!have[p.name];});
     if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
   }
   h+='<h4 style="margin:16px 0 4px">PHOTOS / PDF</h4>';
@@ -459,7 +459,7 @@ function drawNewAudio(){
 function rmNewAudio(i){ S.newAudio.splice(i,1); render(); }
 
 /* ============ NEW JOB ============ */
-function cLabel(c){ return esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+(c.role&&c.role!=="customer"?" ("+esc(c.role.toUpperCase())+")":""); }
+function cLabel(c){ return esc(c.company||c.full_name||c.email||"")+(c.role&&c.role!=="customer"?" ("+esc(c.role.toUpperCase())+")":""); }
 function newView(){
   var D=S.draft||{np:[]};
   var h='<div class="card"><h3 style="margin-top:0">NEW JOB CARD</h3>';
@@ -468,7 +468,7 @@ function newView(){
   }
   h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM" value="'+esc(D.nt||"")+'">';
   h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS">'+esc(D.nd||"")+'</textarea>';
-  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
+  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p)&&(isStaff()?p.department===S.dept:true);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
   h+='<label>PHOTOS / PDF (OPTIONAL)</label><div id="nfl"></div>'+fileButtons("n");
   h+='<label>VOICE NOTES (OPTIONAL)</label><div id="nal"></div><div class="rec"><button class="btn sec sm" id="nrb" onclick="startRec(\'new\')">&#127908; RECORD VOICE NOTE</button><span id="nrt"></span></div>';
   h+='<div style="margin-top:16px"><button class="btn" id="sv" onclick="saveJob()">CREATE JOB CARD</button></div></div>';
@@ -567,15 +567,15 @@ function deptChoices(p){
   return a;
 }
 function addPersonHtml(){
-  return '<div class="card"><h3 style="margin-top:0">ADD PERSON (SENDS EMAIL INVITE)</h3><div class="row"><div><label>NAME</label><input type="text" id="apn"></div><div><label>EMAIL</label><input type="email" id="ape"></div></div><div class="row"><div><label>MOBILE</label><input type="text" id="apph"></div><div><label>COMPANY</label><input type="text" id="apc"></div></div><div class="row"><div><label>ROLE</label><select id="apr" onchange="roleChanged()"><option value="customer">CUSTOMER</option><option value="staff">STAFF</option><option value="admin">ADMIN</option></select></div><div><label>DEPARTMENT / SERVICES</label><select id="apd"><option value="BOTH">DESIGN + PRODUCTION</option><option value="DESIGNING">DESIGNING ONLY</option><option value="PRODUCTION">PRODUCTION ONLY</option></select></div></div><div style="margin-top:14px"><button class="btn" id="apb" onclick="addPerson()">ADD AND SEND INVITE</button></div><p class="muted">THE PERSON GETS AN EMAIL. THEY CLICK THE LINK, SET A PASSWORD, AND LOGIN.</p></div>';
+  return '<div class="card"><h3 style="margin-top:0">ADD PERSON (SENDS EMAIL INVITE)</h3><div class="row"><div><label>COMPANY NAME (FOR STAFF / ADMIN: PERSON NAME)</label><input type="text" id="apc"></div><div><label>EMAIL</label><input type="email" id="ape"></div></div><div class="row"><div><label>MOBILE</label><input type="text" id="apph"></div></div><div class="row"><div><label>ROLE</label><select id="apr" onchange="roleChanged()"><option value="customer">CUSTOMER</option><option value="staff">STAFF</option><option value="admin">ADMIN</option></select></div><div><label>DEPARTMENT / SERVICES</label><select id="apd"><option value="BOTH">DESIGN + PRODUCTION</option><option value="DESIGNING">DESIGNING ONLY</option><option value="PRODUCTION">PRODUCTION ONLY</option></select></div></div><div style="margin-top:14px"><button class="btn" id="apb" onclick="addPerson()">ADD AND SEND INVITE</button></div><p class="muted">THE PERSON GETS AN EMAIL. THEY CLICK THE LINK, SET A PASSWORD, AND LOGIN.</p></div>';
 }
 function roleChanged(){
   var c=$("apr").value==="customer";
   $("apd").innerHTML=c?'<option value="BOTH">DESIGN + PRODUCTION</option><option value="DESIGNING">DESIGNING ONLY</option><option value="PRODUCTION">PRODUCTION ONLY</option>':'<option value="DESIGNING">DESIGNING</option><option value="PRODUCTION">PRODUCTION</option>';
 }
 async function addPerson(){
-  var b={name:up($("apn").value),email:$("ape").value.trim(),phone:$("apph").value.trim(),company:up($("apc").value),role:$("apr").value,department:$("apd").value};
-  if(!b.name||!b.email){ flash("ENTER NAME AND EMAIL",1); render(); return; }
+  var b={name:up($("apc").value),email:$("ape").value.trim(),phone:$("apph").value.trim(),company:up($("apc").value),role:$("apr").value,department:$("apd").value};
+  if(!b.name||!b.email){ flash("ENTER COMPANY NAME AND EMAIL",1); render(); return; }
   $("apb").disabled=true;
   var r=await sb.functions.invoke("erp-invite",{body:b});
   if(r.error){
@@ -587,16 +587,23 @@ async function addPerson(){
   await loadPeople(); await loadCustomers(); render();
 }
 function peopleView(){
-  var h=(isSuper()?addPersonHtml():"")+'<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>NAME</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
+  var h=(isSuper()?addPersonHtml():"")+'<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>COMPANY</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
   S.people.filter(function(p){ return isSuper()||p.role!=="customer"; }).forEach(function(p){
     var self=p.id===S.user.id;
-    h+='<tr><td><b>'+esc(p.full_name)+'</b><div class="muted">'+esc(p.company)+' '+esc(p.phone)+'<br>'+esc(p.email)+'</div></td>';
+    if(S.editP===p.id) h+='<tr><td><input type="text" id="ec'+esc(p.id)+'" value="'+esc(p.company||p.full_name)+'" placeholder="COMPANY NAME"><input type="text" id="ep'+esc(p.id)+'" value="'+esc(p.phone)+'" placeholder="MOBILE" style="margin-top:6px"><div class="muted">'+esc(p.email)+'</div><button class="btn sm" onclick="saveEdit(\''+esc(p.id)+'\')">SAVE DETAILS</button> <button class="btn sm" onclick="S.editP=null;render()">CANCEL</button></td>';
+    else h+='<tr><td><b>'+esc(p.company||p.full_name||p.email)+'</b><div class="muted">'+esc(p.phone)+'<br>'+esc(p.email)+'</div>'+(isSuper()?'<button class="btn sm" onclick="S.editP=\''+esc(p.id)+'\';render()">EDIT DETAILS</button>':'')+'</td>';
     h+='<td><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
     h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+deptLabel(r)+'</option>';}).join("")+'</select></td>';
     h+='<td><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
     h+='<td>'+(self?'':'<button class="btn sm" onclick="savePerson(\''+esc(p.id)+'\')">SAVE</button>')+'</td></tr>';
   });
   return h+'</table></div>';
+}
+async function saveEdit(id){
+  var c=up($("ec"+id).value); if(!c){ flash("ENTER COMPANY NAME",1); render(); return; }
+  var r=await sb.from("erp_profiles").update({company:c,full_name:c,phone:$("ep"+id).value.trim()}).eq("id",id);
+  flash(r.error?r.error.message:"DETAILS SAVED",!!r.error); if(!r.error) S.editP=null;
+  await loadPeople(); await loadCustomers(); render();
 }
 async function savePerson(id){
   var role=$("r"+id).value, dep=$("d"+id).value;
