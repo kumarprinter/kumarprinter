@@ -63,7 +63,8 @@ main{max-width:900px;margin:0 auto;padding:14px}
 .chk input{width:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:8px 6px;border-bottom:1px solid #eef0f4;text-align:left;vertical-align:middle}
-.dsw{border:0;background:rgba(255,255,255,.15);color:#fff;padding:6px 12px;border-radius:16px;font-weight:700;cursor:pointer;font-size:13px}.dsw.on{background:#fff;color:#14213d}.dbadge{background:#fff;color:#14213d;padding:4px 12px;border-radius:14px;font-weight:800;font-size:13px}
+.seg{display:inline-flex;background:rgba(255,255,255,.18);border-radius:22px;padding:3px;gap:2px}
+.dsw{border:0;background:transparent;color:#fff;padding:6px 12px;border-radius:16px;font-weight:700;cursor:pointer;font-size:13px}.dsw.on{background:#fff;color:#14213d}.dbadge{background:#fff;color:#14213d;padding:4px 12px;border-radius:14px;font-weight:800;font-size:13px}
 .recdot{width:10px;height:10px;border-radius:50%;background:#c62828;display:inline-block;animation:bl 1s infinite}
 @keyframes bl{50%{opacity:.2}}
 </style>
@@ -88,9 +89,10 @@ function $(id){ return document.getElementById(id); }
 function fmt(d){ if(!d) return ""; return new Date(d).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",hour:"numeric",minute:"2-digit",hour12:true}).toUpperCase(); }
 function fmtD(d){ if(!d) return ""; var p=d.split("-"); return p[2]+"-"+p[1]+"-"+p[0]; }
 function isStaff(){ return S.profile && (S.profile.role==="admin"||S.profile.role==="staff"); }
-function isAdmin(){ return !!(S.profile && S.profile.role==="admin" && S.profile.department==="ALL"); }
+function isSuper(){ return !!(S.profile && S.profile.role==="admin" && S.profile.department==="ALL"); }
+function isAdmin(){ return !!(S.profile && S.profile.role==="admin" && (S.profile.department==="ALL"||S.profile.department==="DESIGNING"||S.profile.department==="PRODUCTION")); }
 function allowedProc(p){ var q=S.profile; return q.role==="customer"||q.department==="ALL"||p.department===q.department; }
-function applyDept(){ var p=S.profile; if(!p) return; if(p.role==="customer") S.dept="ALL"; else if(p.department==="DESIGNING"||p.department==="PRODUCTION") S.dept=p.department; }
+function applyDept(){ var p=S.profile; if(!p) return; if(p.role==="customer") S.dept="ALL"; else if(p.department==="DESIGNING"||p.department==="PRODUCTION") S.dept=p.department; else if(p.department==="ALL") S.dept=(S.dept==="PRODUCTION"?"PRODUCTION":"DESIGNING"); }
 function flash(m,e){ S.msg=e?"":m; S.err=e?m:""; }
 function up(v){ return String(v||"").toUpperCase().trim(); }
 
@@ -205,10 +207,9 @@ function deptSwitch(){
   var p=S.profile; if(!p||!p.approved||p.role==="customer") return "";
   if(p.department==="DESIGNING"||p.department==="PRODUCTION") return '<span class="dbadge">'+p.department+'</span>';
   if(p.department!=="ALL") return "";
-  return ["ALL","DESIGNING","PRODUCTION"].map(function(d){
-    var c=d==="ALL"?"":" ("+deptCount(d)+")";
-    return '<button class="dsw'+(S.dept===d?" on":"")+'" onclick="setDept(\''+d+'\')">'+d+c+'</button>';
-  }).join("");
+  return '<span class="seg">'+["DESIGNING","PRODUCTION"].map(function(d){
+    return '<button class="dsw'+(S.dept===d?" on":"")+'" onclick="setDept(\''+d+'\')">'+d+' ('+deptCount(d)+')</button>';
+  }).join("")+'</span>';
 }
 function setDept(d){ S.dept=d; S.tab="jobs"; flash(""); render(); }
 function setTab(t){ S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); }
@@ -235,6 +236,7 @@ function deptOf(name){
   for(var i=0;i<S.processes.length;i++){ if(S.processes[i].name===name) return S.processes[i].department||"PRODUCTION"; }
   return /DESIGN/.test(name)?"DESIGNING":"PRODUCTION";
 }
+function visSteps(j){ if(isStaff()&&(S.dept==="DESIGNING"||S.dept==="PRODUCTION")) return deptSteps(j,S.dept); return j.steps; }
 function deptSteps(j,d){ return j.steps.filter(function(s){ return deptOf(s.process_name)===d; }); }
 function deptOpen(j,d){
   if(j.status==="CANCELLED"||j.status==="DELIVERED") return false;
@@ -267,15 +269,19 @@ function stepStart(j,i){
   return st;
 }
 function timeLine(j,s,i){
-  var st=stepStart(j,i);
-  if(s.status==="DONE") return '<div class="muted">START '+fmt(st)+' &rarr; END '+fmt(s.done_at)+' | TOOK '+fmtDur(st,s.done_at)+'</div>';
-  var ready=j.steps.slice(0,i).every(function(x){ return x.status==="DONE"; });
-  return ready?'<div class="muted">STARTED '+fmt(st)+' | RUNNING '+fmtDur(st,new Date())+'</div>':'<div class="muted">WAITING FOR PREVIOUS PROCESS</div>';
+  if(!s.started_at) return '<div class="muted">WAITING FOR PREVIOUS PROCESS</div>';
+  if(s.status==="DONE") return '<div class="muted">START '+fmt(s.started_at)+' &rarr; END '+fmt(s.done_at)+' | TOOK '+fmtDur(s.started_at,s.done_at)+'</div>';
+  return '<div class="muted">STARTED '+fmt(s.started_at)+' | RUNNING '+fmtDur(s.started_at,new Date())+'</div>';
 }
 function finRow(j){
-  if(!j.steps.length||j.steps.some(function(s){ return s.status!=="DONE"; })) return "";
-  var last=j.steps.reduce(function(m,s){ return new Date(s.done_at)>new Date(m)?s.done_at:m; }, j.steps[0].done_at);
-  return '<tr><th>FINISHED</th><td>'+fmt(last)+'</td></tr><tr><th>TOTAL TIME</th><td>'+fmtDur(j.created_at,last)+'</td></tr>';
+  var vs=visSteps(j), lab=(vs!==j.steps)?"SECTION ":"";
+  var first=(vs.length&&vs[0].started_at)?vs[0].started_at:j.created_at;
+  var h='<tr><th>'+lab+'STARTED</th><td>'+fmt(first)+'</td></tr>';
+  if(vs.length&&vs.every(function(x){ return x.status==="DONE"; })){
+    var last=vs.reduce(function(m,x){ return new Date(x.done_at)>new Date(m)?x.done_at:m; }, vs[0].done_at);
+    h+='<tr><th>'+lab+'FINISHED</th><td>'+fmt(last)+'</td></tr><tr><th>'+lab+'TOTAL TIME</th><td>'+fmtDur(first,last)+'</td></tr>';
+  }
+  return h;
 }
 function deptCount(d){ return S.jobs.filter(function(j){ return deptOpen(j,d); }).length; }
 function jobsView(){
@@ -297,8 +303,9 @@ function listHtml(list){
     var h='<div class="card" style="cursor:pointer" onclick="openJob('+j.id+')"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div>';
     if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+'</div>';
     h+='<div class="muted">STARTED '+fmt(j.created_at)+(j.due_date?" | DUE "+fmtD(j.due_date):"")+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
-    if(j.steps.length){
-      h+='<div class="chips">'+j.steps.map(function(s){
+    var vs=visSteps(j);
+    if(vs.length){
+      h+='<div class="chips">'+vs.map(function(s){
         return s.status==="DONE"?'<span class="chip ok">&#10003; '+esc(s.process_name)+' DONE '+fmt(s.done_at)+'</span>':'<span class="chip wait">&#9203; '+esc(s.process_name)+' PENDING</span>';
       }).join("")+'</div>';
     }
@@ -324,11 +331,12 @@ function jobModal(){
   var j=S.jobs.filter(function(x){return x.id===S.openJob;})[0]; if(!j) return "";
   var c=j.customer||{}, h='<div class="modal" id="jm"><div class="box"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
   if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+(c.phone?" - "+esc(c.phone):"")+'</div>';
-  h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>QUANTITY</th><td>'+esc(j.quantity)+'</td></tr><tr><th>SIZE</th><td>'+esc(j.size)+'</td></tr><tr><th>MATERIAL</th><td>'+esc(j.material)+'</td></tr><tr><th>DUE DATE</th><td>'+fmtD(j.due_date)+'</td></tr><tr><th>STARTED</th><td>'+fmt(j.created_at)+'</td></tr>'+finRow(j)+'</table>';
+  h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>QUANTITY</th><td>'+esc(j.quantity)+'</td></tr><tr><th>SIZE</th><td>'+esc(j.size)+'</td></tr><tr><th>MATERIAL</th><td>'+esc(j.material)+'</td></tr><tr><th>DUE DATE</th><td>'+fmtD(j.due_date)+'</td></tr><tr><th>JOB CREATED</th><td>'+fmt(j.created_at)+'</td></tr>'+finRow(j)+'</table>';
   h+='<h4 style="margin:16px 0 4px">PROCESS STATUS</h4>';
-  if(!j.steps.length) h+='<div class="muted">NO PROCESS ADDED YET.</div>';
+  if(!visSteps(j).length) h+='<div class="muted">NO PROCESS ADDED YET.</div>';
   j.steps.forEach(function(s,i){
     var ok=s.status==="DONE";
+    if(isStaff()&&(S.dept==="DESIGNING"||S.dept==="PRODUCTION")&&deptOf(s.process_name)!==S.dept) return;
     h+='<div class="step"><div class="dot '+(ok?"ok":"wait")+'">'+(ok?"&#10003;":s.seq)+'</div><div style="flex:1"><b>'+esc(s.process_name)+'</b> - '+(ok?'<span style="color:#14702f;font-weight:800">DONE '+fmt(s.done_at)+'</span>':'<span class="muted" style="font-weight:800">PENDING</span>');
     h+=timeLine(j,s,i);
     if(s.note) h+='<div class="muted">NOTE: '+esc(s.note)+'</div>';
@@ -470,31 +478,37 @@ async function saveJob(){
 }
 
 /* ============ ADMIN: PEOPLE ============ */
+function deptChoices(p){ var a=isSuper()?["NONE","DESIGNING","PRODUCTION"]:["NONE",S.profile.department]; if(p.department==="ALL") a.push("ALL"); return a; }
 function peopleView(){
   var h='<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>NAME</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
   S.people.forEach(function(p){
     var self=p.id===S.user.id;
     h+='<tr><td><b>'+esc(p.full_name)+'</b><div class="muted">'+esc(p.company)+' '+esc(p.phone)+'<br>'+esc(p.email)+'</div></td>';
     h+='<td><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
-    h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["NONE","DESIGNING","PRODUCTION","ALL"].map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+r+'</option>';}).join("")+'</select></td>';
+    h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+r+'</option>';}).join("")+'</select></td>';
     h+='<td><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
     h+='<td>'+(self?'':'<button class="btn sm" onclick="savePerson(\''+esc(p.id)+'\')">SAVE</button>')+'</td></tr>';
   });
   return h+'</table></div>';
 }
 async function savePerson(id){
-  var r=await sb.from("erp_profiles").update({role:$("r"+id).value,department:$("d"+id).value,approved:$("a"+id).value==="1"}).eq("id",id);
+  var role=$("r"+id).value, dep=$("d"+id).value;
+  if(role==="customer") dep="NONE";
+  else if(!isSuper()) dep=S.profile.department;
+  else if(dep==="NONE"){ flash("SELECT A DEPARTMENT FOR STAFF OR ADMIN",1); render(); return; }
+  var r=await sb.from("erp_profiles").update({role:role,department:dep,approved:$("a"+id).value==="1"}).eq("id",id);
   flash(r.error?r.error.message:"SAVED",!!r.error);
   await loadPeople(); await loadCustomers(); render();
 }
 
 /* ============ ADMIN: PROCESSES ============ */
+function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
-  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><table><tr><th>ORDER</th><th>NAME</th><th>BUTTON</th><th>ACTIVE</th><th></th></tr>';
-  S.processes.forEach(function(p){
-    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'"><option value="DESIGNING"'+(p.department==="DESIGNING"?" selected":"")+'>DESIGNING</option><option value="PRODUCTION"'+(p.department!=="DESIGNING"?" selected":"")+'>PRODUCTION</option></select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button></td></tr>';
+  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
+  S.processes.filter(function(p){ return isSuper()||p.department===S.profile.department; }).forEach(function(p){
+    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button></td></tr>';
   });
-  h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn"><option value="DESIGNING">DESIGNING</option><option value="PRODUCTION" selected>PRODUCTION</option></select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
+  h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn">'+procDeptOpts("PRODUCTION")+'</select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
   return h;
 }
 async function saveProc(id){
