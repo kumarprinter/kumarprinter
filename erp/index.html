@@ -78,11 +78,12 @@ td,th{padding:8px 6px;border-bottom:1px solid #eef0f4;text-align:left;vertical-a
 var SUPABASE_URL = "https://sfsbuxzqcjcpkcuysfda.supabase.co";
 var SUPABASE_KEY = "sb_publishable_4Q0AWuoi4_-bpTZX8wkJEQ_6sFuoAju";
 var BUCKET = "erp-audio";
+var FBUCKET = "erp-files";
 /* ================================== */
 
 var INVITE = /type=invite/.test(location.hash);
 var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-var S = { dept:"ALL", user:null, profile:null, tab:"jobs", jobs:[], processes:[], customers:[], people:[], filter:"OPEN", q:"", msg:"", err:"", openJob:null, newAudio:[], busy:false };
+var S = { newFiles:[], draft:null, dept:"ALL", user:null, profile:null, tab:"jobs", jobs:[], processes:[], customers:[], people:[], filter:"OPEN", q:"", msg:"", err:"", openJob:null, newAudio:[], busy:false };
 var rec = { mr:null, chunks:[], stream:null, timer:null, secs:0 };
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
@@ -127,12 +128,12 @@ async function loadProcesses(){
   S.processes = r.data||[];
 }
 async function loadJobs(){
-  var r = await sb.from("erp_jobs").select("*, customer:erp_profiles!customer_id(full_name,company,phone), steps:erp_job_steps(*)").order("id",{ascending:false}).limit(300);
+  var r = await sb.from("erp_jobs").select("*, customer:erp_profiles!customer_id(full_name,company,phone,email), steps:erp_job_steps(*)").order("id",{ascending:false}).limit(300);
   if(r.error){ flash("COULD NOT LOAD JOBS: "+r.error.message,1); return; }
   S.jobs = (r.data||[]).map(function(j){ j.steps=(j.steps||[]).sort(function(a,b){return a.seq-b.seq;}); return j; });
 }
 async function loadCustomers(){
-  var r = await sb.from("erp_profiles").select("id,full_name,company,phone").eq("role","customer").eq("approved",true).order("full_name");
+  var r = await sb.from("erp_profiles").select("id,full_name,company,phone,email,role").in("role",["customer","admin","staff"]).eq("approved",true).order("full_name");
   S.customers = r.data||[];
 }
 async function loadPeople(){
@@ -179,7 +180,12 @@ async function doSetPassword(){
 async function doLogout(){ await sb.auth.signOut(); S.user=null; S.profile=null; S.jobs=[]; render(); }
 
 /* ============ RENDER ============ */
+function saveDraft(){
+  var g=function(i){ var e=$(i); return e?e.value:""; };
+  S.draft={nc:g("nc"),nt:g("nt"),nd:g("nd"),nq:g("nq"),ns:g("ns"),nm:g("nm"),ndue:g("ndue"),np:[].slice.call(document.querySelectorAll("input[name=np]:checked")).map(function(x){return x.value;})};
+}
 function render(){
+  if(S.tab==="new"&&$("nt")) saveDraft();
   var a=$("app");
   if(S.recovery){ a.innerHTML=recoveryView(); return; }
   if(!S.user){ a.innerHTML=authView(); return; }
@@ -200,7 +206,7 @@ function render(){
   else if(S.tab==="proc") h+=procView();
   h+='</main>';
   a.innerHTML=h;
-  if(S.tab==="new") drawNewAudio();
+  if(S.tab==="new"){ drawNewAudio(); drawNewFiles(); }
 }
 function head(){
   var who=S.profile?esc(S.profile.full_name||S.user.email)+" ("+esc(S.profile.role.toUpperCase())+")":"";
@@ -304,7 +310,7 @@ function listHtml(list){
   return list.map(function(j){
     var c=j.customer||{};
     var h='<div class="card" style="cursor:pointer" onclick="openJob('+j.id+')"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div>';
-    if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+'</div>';
+    if(isStaff()) h+='<div class="muted">'+esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+'</div>';
     h+='<div class="muted">STARTED '+fmt(j.created_at)+(j.due_date?" | DUE "+fmtD(j.due_date):"")+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
     var vs=visSteps(j);
     if(vs.length){
@@ -319,21 +325,27 @@ async function refreshJobs(){ await loadJobs(); render(); }
 
 /* ============ JOB DETAIL ============ */
 async function openJob(id){
-  S.openJob=id; S.audioUrls={}; render();
+  S.openJob=id; S.audioUrls={}; S.fileUrls={}; render();
   var r=await sb.from("erp_job_audio").select("*").eq("job_id",id).order("id");
   var out=[];
   for(var i=0;i<(r.data||[]).length;i++){
     var a=r.data[i], u=await sb.storage.from(BUCKET).createSignedUrl(a.path,3600);
     if(u.data) out.push({id:a.id,url:u.data.signedUrl,at:a.created_at});
   }
-  S.audioUrls={id:id,list:out}; renderModalOnly();
+  S.audioUrls={id:id,list:out};
+  var fr=await sb.from("erp_job_files").select("*").eq("job_id",id).order("id"), fo=[];
+  for(var q=0;q<(fr.data||[]).length;q++){
+    var f=fr.data[q], fu=await sb.storage.from(FBUCKET).createSignedUrl(f.path,3600);
+    if(fu.data) fo.push({id:f.id,url:fu.data.signedUrl,name:f.name,mime:f.mime,at:f.created_at});
+  }
+  S.fileUrls={id:id,list:fo}; renderModalOnly();
 }
 function closeJob(){ S.openJob=null; stopRec(true); render(); }
 function renderModalOnly(){ var m=$("jm"); if(m) m.outerHTML=jobModal(); }
 function jobModal(){
   var j=S.jobs.filter(function(x){return x.id===S.openJob;})[0]; if(!j) return "";
   var c=j.customer||{}, h='<div class="modal" id="jm"><div class="box"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
-  if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+(c.phone?" - "+esc(c.phone):"")+'</div>';
+  if(isStaff()) h+='<div class="muted">'+esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+(c.phone?" - "+esc(c.phone):"")+'</div>';
   h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>QUANTITY</th><td>'+esc(j.quantity)+'</td></tr><tr><th>SIZE</th><td>'+esc(j.size)+'</td></tr><tr><th>MATERIAL</th><td>'+esc(j.material)+'</td></tr><tr><th>DUE DATE</th><td>'+fmtD(j.due_date)+'</td></tr><tr><th>JOB CREATED</th><td>'+fmt(j.created_at)+'</td></tr>'+finRow(j)+'</table>';
   h+='<h4 style="margin:16px 0 4px">PROCESS STATUS</h4>';
   if(!visSteps(j).length) h+='<div class="muted">NO PROCESS ADDED YET.</div>';
@@ -355,6 +367,12 @@ function jobModal(){
     var avail=S.processes.filter(function(p){return p.active&&allowedProc(p)&&!have[p.name];});
     if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
   }
+  h+='<h4 style="margin:16px 0 4px">PHOTOS / PDF</h4>';
+  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list:null;
+  if(fl===null) h+='<div class="muted">LOADING...</div>';
+  else if(!fl.length) h+='<div class="muted">NO PHOTOS OR PDF.</div>';
+  else { h+='<div class="chips">'; fl.forEach(function(f){ h+=f.mime.indexOf("image/")===0?'<a href="'+esc(f.url)+'" target="_blank" rel="noopener"><img src="'+esc(f.url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px"></a>':'<a class="btn sec sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">&#128196; '+esc(f.name||"PDF")+'</a>'; }); h+='</div>'; }
+  h+=fileButtons("d",j.id);
   h+='<h4 style="margin:16px 0 4px">VOICE NOTES</h4>';
   var al=(S.audioUrls&&S.audioUrls.id===j.id)?S.audioUrls.list:null;
   if(al===null) h+='<div class="muted">LOADING...</div>';
@@ -441,20 +459,83 @@ function drawNewAudio(){
 function rmNewAudio(i){ S.newAudio.splice(i,1); render(); }
 
 /* ============ NEW JOB ============ */
+function cLabel(c){ return esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+(c.role&&c.role!=="customer"?" ("+esc(c.role.toUpperCase())+")":""); }
 function newView(){
+  var D=S.draft||{np:[]};
   var h='<div class="card"><h3 style="margin-top:0">NEW JOB CARD</h3>';
   if(isStaff()){
-    h+='<label>CUSTOMER</label><select id="nc"><option value="">-- SELECT CUSTOMER --</option>'+S.customers.map(function(c){return '<option value="'+esc(c.id)+'">'+esc(c.full_name)+(c.company?" - "+esc(c.company):"")+'</option>';}).join("")+'</select>';
+    h+='<label>CUSTOMER</label><select id="nc"><option value="">-- SELECT CUSTOMER --</option>'+S.customers.map(function(c){return '<option value="'+esc(c.id)+'"'+(D.nc===c.id?" selected":"")+'>'+cLabel(c)+'</option>';}).join("")+'</select>';
   }
-  h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM">';
-  h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS"></textarea>';
-  h+='<div class="row"><div><label>QUANTITY</label><input type="text" id="nq"></div><div><label>SIZE</label><input type="text" id="ns"></div><div><label>MATERIAL</label><input type="text" id="nm"></div></div>';
-  h+='<label>DUE DATE</label><input type="date" id="ndue">';
-  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"> '+esc(p.name)+'</label>';}).join("")+'</div>';
+  h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM" value="'+esc(D.nt||"")+'">';
+  h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS">'+esc(D.nd||"")+'</textarea>';
+  h+='<div class="row"><div><label>QUANTITY</label><input type="text" id="nq" value="'+esc(D.nq||"")+'"></div><div><label>SIZE</label><input type="text" id="ns" value="'+esc(D.ns||"")+'"></div><div><label>MATERIAL</label><input type="text" id="nm" value="'+esc(D.nm||"")+'"></div></div>';
+  h+='<label>DUE DATE</label><input type="date" id="ndue" value="'+esc(D.ndue||"")+'">';
+  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
+  h+='<label>PHOTOS / PDF (OPTIONAL)</label><div id="nfl"></div>'+fileButtons("n");
   h+='<label>VOICE NOTES (OPTIONAL)</label><div id="nal"></div><div class="rec"><button class="btn sec sm" id="nrb" onclick="startRec(\'new\')">&#127908; RECORD VOICE NOTE</button><span id="nrt"></span></div>';
   h+='<div style="margin-top:16px"><button class="btn" id="sv" onclick="saveJob()">CREATE JOB CARD</button></div></div>';
   return h;
 }
+function fileButtons(pre,jobId){
+  var m=pre==="n"?"'new'":"'det',"+jobId;
+  return '<div class="rec"><button class="btn sec sm" onclick="$(\''+pre+'cam\').click()">&#128247; TAKE PHOTO</button><button class="btn sec sm" onclick="$(\''+pre+'pic\').click()">&#128444; UPLOAD PHOTO</button><button class="btn sec sm" onclick="$(\''+pre+'pdf\').click()">&#128196; UPLOAD PDF</button></div>'
+   +'<input type="file" id="'+pre+'cam" accept="image/*" capture="environment" style="display:none" onchange="pickFiles(this,'+m+')">'
+   +'<input type="file" id="'+pre+'pic" accept="image/*" multiple style="display:none" onchange="pickFiles(this,'+m+')">'
+   +'<input type="file" id="'+pre+'pdf" accept="application/pdf" multiple style="display:none" onchange="pickFiles(this,'+m+')">';
+}
+function compressImage(file){
+  return new Promise(function(res){
+    var img=new Image(), u=URL.createObjectURL(file);
+    img.onload=function(){
+      var k=Math.min(1,1600/Math.max(img.width,img.height)), c=document.createElement("canvas");
+      c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      c.toBlob(function(b){ URL.revokeObjectURL(u); res(b?{blob:b,mime:"image/jpeg",ext:"jpg"}:null); },"image/jpeg",0.82);
+    };
+    img.onerror=function(){ URL.revokeObjectURL(u); res(null); };
+    img.src=u;
+  });
+}
+var OKMIME={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/heic":"heic","application/pdf":"pdf"};
+async function pickFiles(input,mode,jobId){
+  var files=[].slice.call(input.files||[]); input.value="";
+  var items=[], bad="";
+  for(var i=0;i<files.length;i++){
+    var f=files[i], it=null;
+    if(f.type.indexOf("image/")===0){
+      it=await compressImage(f);
+      if(it) it.name=f.name||"photo.jpg";
+      else if(OKMIME[f.type]&&f.size<=10485760) it={blob:f,mime:f.type,ext:OKMIME[f.type],name:f.name};
+    } else if(f.type==="application/pdf"&&f.size<=10485760){ it={blob:f,mime:"application/pdf",ext:"pdf",name:f.name}; }
+    if(it&&it.blob.size<=10485760) items.push(it); else bad+=" "+(f.name||"FILE");
+  }
+  if(bad) flash("COULD NOT USE:"+bad+" (ONLY PHOTO OR PDF UP TO 10 MB)",1);
+  if(mode==="new"){
+    items.forEach(function(it){ it.url=it.mime.indexOf("image/")===0?URL.createObjectURL(it.blob):""; S.newFiles.push(it); });
+    render();
+  } else {
+    var err="";
+    for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j]); if(e) err+=" "+e; }
+    if(err) flash(err,1); else if(items.length) flash("FILE ADDED");
+    await openJob(jobId); render();
+  }
+}
+async function uploadFile(jobId,it){
+  var path=jobId+"/"+Date.now()+"_"+Math.floor(Math.random()*1e6)+"."+it.ext;
+  var u=await sb.storage.from(FBUCKET).upload(path,it.blob,{contentType:it.mime,upsert:false});
+  if(u.error) return "FILE UPLOAD FAILED: "+u.error.message;
+  var r=await sb.from("erp_job_files").insert({job_id:jobId,path:path,name:String(it.name||"").slice(0,120),mime:it.mime});
+  if(r.error) return "FILE SAVE FAILED: "+r.error.message;
+  return "";
+}
+function drawNewFiles(){
+  var box=$("nfl"); if(!box) return;
+  box.innerHTML=S.newFiles.map(function(f,i){
+    var pv=f.url?'<img src="'+f.url+'" style="width:64px;height:64px;object-fit:cover;border-radius:8px">':'<span class="badge s-NEW">PDF</span>';
+    return '<div class="pl">'+pv+'<span class="muted">'+esc(f.name)+'</span><button class="btn red sm" onclick="rmNewFile('+i+')">REMOVE</button></div>';
+  }).join("");
+}
+function rmNewFile(i){ S.newFiles.splice(i,1); render(); }
 async function saveJob(){
   var title=up($("nt").value); if(!title){ flash("ENTER JOB TITLE",1); render(); return; }
   var cust=isStaff()?$("nc").value:S.user.id;
@@ -475,7 +556,8 @@ async function saveJob(){
     var a=S.newAudio[i], e=await uploadAudio(id,id+"/"+Date.now()+"_"+i+"."+extOf(a.mime),a.blob,a.mime);
     if(e) warn+=" "+e;
   }
-  S.newAudio=[];
+  for(var k=0;k<S.newFiles.length;k++){ var fe=await uploadFile(id,S.newFiles[k]); if(fe) warn+=" "+fe; }
+  S.newAudio=[]; S.newFiles=[]; S.draft=null;
   if(warn) flash("JOB "+r.data.job_no+" CREATED BUT:"+warn,1); else flash("JOB CARD "+r.data.job_no+" CREATED");
   S.tab="jobs"; S.filter="OPEN"; await loadJobs(); render();
 }
@@ -534,12 +616,20 @@ async function savePerson(id){
 /* ============ ADMIN: PROCESSES ============ */
 function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
-  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
+  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><p class="muted">ORDER NUMBER DECIDES THE SEQUENCE. SMALL NUMBER COMES FIRST (10 DESIGN, 20 PRINTING, 30 CUTTING). KEEP GAPS OF 10 SO YOU CAN INSERT ONE LATER, EG. 25 BETWEEN 20 AND 30. REMOVE WORKS ONLY FOR A PROCESS NOT USED IN ANY JOB. FOR A USED ONE, SET ACTIVE = NO.</p><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
   S.processes.filter(function(p){ return isSuper()||p.department===S.profile.department; }).forEach(function(p){
-    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button></td></tr>';
+    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button> <button class="btn red sm" onclick="removeProc('+p.id+')">REMOVE</button></td></tr>';
   });
   h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn">'+procDeptOpts("PRODUCTION")+'</select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
   return h;
+}
+async function removeProc(id){
+  var pr=S.processes.filter(function(x){ return x.id===id; })[0]; if(!pr) return;
+  var c=await sb.from("erp_job_steps").select("id",{count:"exact",head:true}).eq("process_name",pr.name);
+  if(c.count>0){ flash(pr.name+" IS USED IN "+c.count+" JOB STEPS. SET ACTIVE = NO INSTEAD. OLD JOBS KEEP IT.",1); render(); return; }
+  if(!confirm("REMOVE PROCESS "+pr.name+"?")) return;
+  var r=await sb.from("erp_processes").delete().eq("id",id);
+  flash(r.error?r.error.message:"PROCESS REMOVED",!!r.error); await loadProcesses(); render();
 }
 async function saveProc(id){
   var r=await sb.from("erp_processes").update({sort:parseInt($("po"+id).value,10)||0,department:$("pd"+id).value,active:$("pa"+id).value==="1"}).eq("id",id);
