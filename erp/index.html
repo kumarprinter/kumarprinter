@@ -182,7 +182,7 @@ async function doLogout(){ await sb.auth.signOut(); S.user=null; S.profile=null;
 /* ============ RENDER ============ */
 function saveDraft(){
   var g=function(i){ var e=$(i); return e?e.value:""; };
-  S.draft={nc:g("nc"),nt:g("nt"),nd:g("nd"),nq:g("nq"),ns:g("ns"),nm:g("nm"),ndue:g("ndue"),np:[].slice.call(document.querySelectorAll("input[name=np]:checked")).map(function(x){return x.value;})};
+  S.draft={nc:g("nc"),nt:g("nt"),nd:g("nd"),np:[].slice.call(document.querySelectorAll("input[name=np]:checked")).map(function(x){return x.value;})};
 }
 function render(){
   if(S.tab==="new"&&$("nt")) saveDraft();
@@ -311,7 +311,7 @@ function listHtml(list){
     var c=j.customer||{};
     var h='<div class="card" style="cursor:pointer" onclick="openJob('+j.id+')"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div>';
     if(isStaff()) h+='<div class="muted">'+esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+'</div>';
-    h+='<div class="muted">STARTED '+fmt(j.created_at)+(j.due_date?" | DUE "+fmtD(j.due_date):"")+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
+    h+='<div class="muted">STARTED '+fmt(j.created_at)+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
     var vs=visSteps(j);
     if(vs.length){
       h+='<div class="chips">'+vs.map(function(s){
@@ -346,7 +346,7 @@ function jobModal(){
   var j=S.jobs.filter(function(x){return x.id===S.openJob;})[0]; if(!j) return "";
   var c=j.customer||{}, h='<div class="modal" id="jm"><div class="box"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
   if(isStaff()) h+='<div class="muted">'+esc(c.full_name||c.email||"")+(c.company?" - "+esc(c.company):"")+(c.phone?" - "+esc(c.phone):"")+'</div>';
-  h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>QUANTITY</th><td>'+esc(j.quantity)+'</td></tr><tr><th>SIZE</th><td>'+esc(j.size)+'</td></tr><tr><th>MATERIAL</th><td>'+esc(j.material)+'</td></tr><tr><th>DUE DATE</th><td>'+fmtD(j.due_date)+'</td></tr><tr><th>JOB CREATED</th><td>'+fmt(j.created_at)+'</td></tr>'+finRow(j)+'</table>';
+  h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>JOB CREATED</th><td>'+fmt(j.created_at)+'</td></tr>'+finRow(j)+'</table>';
   h+='<h4 style="margin:16px 0 4px">PROCESS STATUS</h4>';
   if(!visSteps(j).length) h+='<div class="muted">NO PROCESS ADDED YET.</div>';
   j.steps.forEach(function(s,i){
@@ -468,8 +468,6 @@ function newView(){
   }
   h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM" value="'+esc(D.nt||"")+'">';
   h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS">'+esc(D.nd||"")+'</textarea>';
-  h+='<div class="row"><div><label>QUANTITY</label><input type="text" id="nq" value="'+esc(D.nq||"")+'"></div><div><label>SIZE</label><input type="text" id="ns" value="'+esc(D.ns||"")+'"></div><div><label>MATERIAL</label><input type="text" id="nm" value="'+esc(D.nm||"")+'"></div></div>';
-  h+='<label>DUE DATE</label><input type="date" id="ndue" value="'+esc(D.ndue||"")+'">';
   h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
   h+='<label>PHOTOS / PDF (OPTIONAL)</label><div id="nfl"></div>'+fileButtons("n");
   h+='<label>VOICE NOTES (OPTIONAL)</label><div id="nal"></div><div class="rec"><button class="btn sec sm" id="nrb" onclick="startRec(\'new\')">&#127908; RECORD VOICE NOTE</button><span id="nrt"></span></div>';
@@ -542,8 +540,7 @@ async function saveJob(){
   if(!cust){ flash("SELECT CUSTOMER",1); render(); return; }
   var procs=[].slice.call(document.querySelectorAll('input[name=np]:checked')).map(function(x){return x.value;});
   var order={}; S.processes.forEach(function(p){order[p.name]=p.sort;}); procs.sort(function(a,b){return order[a]-order[b];});
-  var due=$("ndue").value||null;
-  var row={customer_id:cust,title:title,details:up($("nd").value),quantity:up($("nq").value),size:up($("ns").value),material:up($("nm").value),due_date:due};
+  var row={customer_id:cust,title:title,details:up($("nd").value)};
   $("sv").disabled=true;
   var r=await sb.from("erp_jobs").insert(row).select("id,job_no").single();
   if(r.error){ flash("COULD NOT CREATE JOB: "+r.error.message,1); render(); return; }
@@ -616,11 +613,11 @@ async function savePerson(id){
 /* ============ ADMIN: PROCESSES ============ */
 function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
-  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><p class="muted">ORDER NUMBER DECIDES THE SEQUENCE. SMALL NUMBER COMES FIRST (10 DESIGN, 20 PRINTING, 30 CUTTING). KEEP GAPS OF 10 SO YOU CAN INSERT ONE LATER, EG. 25 BETWEEN 20 AND 30. REMOVE WORKS ONLY FOR A PROCESS NOT USED IN ANY JOB. FOR A USED ONE, SET ACTIVE = NO.</p><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
-  S.processes.filter(function(p){ return isSuper()||p.department===S.profile.department; }).forEach(function(p){
+  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST - '+esc(isSuper()?S.dept:S.profile.department)+'</h3><p class="muted">ORDER NUMBER DECIDES THE SEQUENCE. SMALL NUMBER COMES FIRST (10 DESIGN, 20 PRINTING, 30 CUTTING). KEEP GAPS OF 10 SO YOU CAN INSERT ONE LATER, EG. 25 BETWEEN 20 AND 30. REMOVE WORKS ONLY FOR A PROCESS NOT USED IN ANY JOB. FOR A USED ONE, SET ACTIVE = NO.</p><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
+  S.processes.filter(function(p){ return p.department===(isSuper()?S.dept:S.profile.department); }).forEach(function(p){
     h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button> <button class="btn red sm" onclick="removeProc('+p.id+')">REMOVE</button></td></tr>';
   });
-  h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn">'+procDeptOpts("PRODUCTION")+'</select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
+  h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn">'+procDeptOpts(isSuper()?S.dept:S.profile.department)+'</select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
   return h;
 }
 async function removeProc(id){
