@@ -92,7 +92,8 @@ function fmtD(d){ if(!d) return ""; var p=d.split("-"); return p[2]+"-"+p[1]+"-"
 function isStaff(){ return S.profile && (S.profile.role==="admin"||S.profile.role==="staff"); }
 function isSuper(){ return !!(S.profile && S.profile.role==="admin" && S.profile.department==="ALL"); }
 function isAdmin(){ return !!(S.profile && S.profile.role==="admin" && (S.profile.department==="ALL"||S.profile.department==="DESIGNING"||S.profile.department==="PRODUCTION")); }
-function allowedProc(p){ var q=S.profile; return q.role==="customer"||q.department==="ALL"||p.department===q.department; }
+function allowedProc(p){ var q=S.profile; if(q.role==="customer") return (q.department==="DESIGNING"||q.department==="PRODUCTION")?p.department===q.department:true; return q.department==="ALL"||p.department===q.department; }
+function deptLabel(v){ return v==="BOTH"?"DESIGN + PRODUCTION":v; }
 function applyDept(){ var p=S.profile; if(!p) return; if(p.role==="customer") S.dept="ALL"; else if(p.department==="DESIGNING"||p.department==="PRODUCTION") S.dept=p.department; else if(p.department==="ALL") S.dept=(S.dept==="PRODUCTION"?"PRODUCTION":"DESIGNING"); }
 function flash(m,e){ S.msg=e?"":m; S.err=e?m:""; }
 function up(v){ return String(v||"").toUpperCase().trim(); }
@@ -480,9 +481,18 @@ async function saveJob(){
 }
 
 /* ============ ADMIN: PEOPLE ============ */
-function deptChoices(p){ var a=isSuper()?["NONE","DESIGNING","PRODUCTION"]:["NONE",S.profile.department]; if(p.department==="ALL") a.push("ALL"); return a; }
+function deptChoices(p){
+  if(p.department==="ALL") return ["ALL"];
+  if(p.role==="customer") return isSuper()?["DESIGNING","PRODUCTION","BOTH"]:[p.department];
+  var a=isSuper()?["NONE","DESIGNING","PRODUCTION"]:["NONE",S.profile.department];
+  return a;
+}
 function addPersonHtml(){
-  return '<div class="card"><h3 style="margin-top:0">ADD PERSON (SENDS EMAIL INVITE)</h3><div class="row"><div><label>NAME</label><input type="text" id="apn"></div><div><label>EMAIL</label><input type="email" id="ape"></div></div><div class="row"><div><label>MOBILE</label><input type="text" id="apph"></div><div><label>COMPANY</label><input type="text" id="apc"></div></div><div class="row"><div><label>ROLE</label><select id="apr"><option value="customer">CUSTOMER</option><option value="staff">STAFF</option><option value="admin">ADMIN</option></select></div><div><label>DEPARTMENT (STAFF / ADMIN)</label><select id="apd"><option value="DESIGNING">DESIGNING</option><option value="PRODUCTION">PRODUCTION</option></select></div></div><div style="margin-top:14px"><button class="btn" id="apb" onclick="addPerson()">ADD AND SEND INVITE</button></div><p class="muted">THE PERSON GETS AN EMAIL. THEY CLICK THE LINK, SET A PASSWORD, AND LOGIN.</p></div>';
+  return '<div class="card"><h3 style="margin-top:0">ADD PERSON (SENDS EMAIL INVITE)</h3><div class="row"><div><label>NAME</label><input type="text" id="apn"></div><div><label>EMAIL</label><input type="email" id="ape"></div></div><div class="row"><div><label>MOBILE</label><input type="text" id="apph"></div><div><label>COMPANY</label><input type="text" id="apc"></div></div><div class="row"><div><label>ROLE</label><select id="apr" onchange="roleChanged()"><option value="customer">CUSTOMER</option><option value="staff">STAFF</option><option value="admin">ADMIN</option></select></div><div><label>DEPARTMENT / SERVICES</label><select id="apd"><option value="BOTH">DESIGN + PRODUCTION</option><option value="DESIGNING">DESIGNING ONLY</option><option value="PRODUCTION">PRODUCTION ONLY</option></select></div></div><div style="margin-top:14px"><button class="btn" id="apb" onclick="addPerson()">ADD AND SEND INVITE</button></div><p class="muted">THE PERSON GETS AN EMAIL. THEY CLICK THE LINK, SET A PASSWORD, AND LOGIN.</p></div>';
+}
+function roleChanged(){
+  var c=$("apr").value==="customer";
+  $("apd").innerHTML=c?'<option value="BOTH">DESIGN + PRODUCTION</option><option value="DESIGNING">DESIGNING ONLY</option><option value="PRODUCTION">PRODUCTION ONLY</option>':'<option value="DESIGNING">DESIGNING</option><option value="PRODUCTION">PRODUCTION</option>';
 }
 async function addPerson(){
   var b={name:up($("apn").value),email:$("ape").value.trim(),phone:$("apph").value.trim(),company:up($("apc").value),role:$("apr").value,department:$("apd").value};
@@ -499,11 +509,11 @@ async function addPerson(){
 }
 function peopleView(){
   var h=(isSuper()?addPersonHtml():"")+'<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>NAME</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
-  S.people.forEach(function(p){
+  S.people.filter(function(p){ return isSuper()||p.role!=="customer"; }).forEach(function(p){
     var self=p.id===S.user.id;
     h+='<tr><td><b>'+esc(p.full_name)+'</b><div class="muted">'+esc(p.company)+' '+esc(p.phone)+'<br>'+esc(p.email)+'</div></td>';
     h+='<td><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
-    h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+r+'</option>';}).join("")+'</select></td>';
+    h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+deptLabel(r)+'</option>';}).join("")+'</select></td>';
     h+='<td><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
     h+='<td>'+(self?'':'<button class="btn sm" onclick="savePerson(\''+esc(p.id)+'\')">SAVE</button>')+'</td></tr>';
   });
@@ -511,9 +521,11 @@ function peopleView(){
 }
 async function savePerson(id){
   var role=$("r"+id).value, dep=$("d"+id).value;
-  if(role==="customer") dep="NONE";
-  else if(!isSuper()) dep=S.profile.department;
-  else if(dep==="NONE"){ flash("SELECT A DEPARTMENT FOR STAFF OR ADMIN",1); render(); return; }
+  if(role==="customer"){
+    if(!isSuper()){ flash("ONLY THE SUPER ADMIN CAN CHANGE CUSTOMERS",1); render(); return; }
+    if(["DESIGNING","PRODUCTION","BOTH"].indexOf(dep)<0) dep="BOTH";
+  } else if(!isSuper()) dep=S.profile.department;
+  else if(dep!=="DESIGNING"&&dep!=="PRODUCTION"){ flash("SELECT DESIGNING OR PRODUCTION FOR STAFF AND ADMIN",1); render(); return; }
   var r=await sb.from("erp_profiles").update({role:role,department:dep,approved:$("a"+id).value==="1"}).eq("id",id);
   flash(r.error?r.error.message:"SAVED",!!r.error);
   await loadPeople(); await loadCustomers(); render();
