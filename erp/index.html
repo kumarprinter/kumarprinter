@@ -195,6 +195,7 @@ function render(){
     return;
   }
   var tabs=[["jobs","JOBS"],["new","+ NEW JOB"]];
+  if(isSuper()) tabs.push(["msg","MESSAGES"+(pendMsgs().length?" ("+pendMsgs().length+")":"")]);
   if(isAdmin()){ tabs.push(["people","PEOPLE"]); tabs.push(["proc","PROCESSES"]); }
   var h=head()+'<nav>'+tabs.map(function(t){return '<button class="'+(S.tab===t[0]?"on":"")+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>';}).join("")+'</nav><main>';
   if(S.msg) h+='<div class="ok">'+esc(S.msg)+'</div>';
@@ -204,6 +205,7 @@ function render(){
   else if(S.tab==="new") h+=newView();
   else if(S.tab==="people") h+=peopleView();
   else if(S.tab==="proc") h+=procView();
+  else if(S.tab==="msg") h+=msgView();
   h+='</main>';
   a.innerHTML=h;
   if(S.tab==="new"){ drawNewAudio(); drawNewFiles(); }
@@ -337,9 +339,12 @@ async function openJob(id){
   var fr=await sb.from("erp_job_files").select("*").eq("job_id",id).order("id"), fo=[];
   for(var q=0;q<(fr.data||[]).length;q++){
     var f=fr.data[q], fu=await sb.storage.from(FBUCKET).createSignedUrl(f.path,3600);
-    if(fu.data) fo.push({id:f.id,url:fu.data.signedUrl,name:f.name,mime:f.mime,at:f.created_at});
+    if(fu.data) fo.push({id:f.id,url:fu.data.signedUrl,name:f.name,mime:f.mime,at:f.created_at,kind:f.kind});
   }
-  S.fileUrls={id:id,list:fo}; renderModalOnly();
+  S.fileUrls={id:id,list:fo};
+  S.ledger=null;
+  if(canLedger()){ var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).maybeSingle(); S.ledger={id:id,row:lr.data||{}}; }
+  renderModalOnly();
 }
 function closeJob(){ S.openJob=null; stopRec(true); render(); }
 function renderModalOnly(){ var m=$("jm"); if(m) m.outerHTML=jobModal(); }
@@ -369,11 +374,12 @@ function jobModal(){
     if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
   }
   h+='<h4 style="margin:16px 0 4px">PHOTOS / PDF</h4>';
-  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list:null;
+  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list.filter(function(f){return f.kind!=="ledger";}):null;
   if(fl===null) h+='<div class="muted">LOADING...</div>';
   else if(!fl.length) h+='<div class="muted">NO PHOTOS OR PDF.</div>';
   else { h+='<div class="chips">'; fl.forEach(function(f){ h+=f.mime.indexOf("image/")===0?'<a href="'+esc(f.url)+'" target="_blank" rel="noopener"><img src="'+esc(f.url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px"></a>':'<a class="btn sec sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">&#128196; '+esc(f.name||"PDF")+'</a>'; }); h+='</div>'; }
   h+=fileButtons("d",j.id);
+  h+=ledgerHtml(j);
   h+='<h4 style="margin:16px 0 4px">VOICE NOTES</h4>';
   var al=(S.audioUrls&&S.audioUrls.id===j.id)?S.audioUrls.list:null;
   if(al===null) h+='<div class="muted">LOADING...</div>';
@@ -381,6 +387,7 @@ function jobModal(){
   else al.forEach(function(a){ h+='<div class="pl"><audio controls preload="none" src="'+esc(a.url)+'"></audio><span class="muted">'+fmt(a.at)+'</span></div>'; });
   h+='<div class="rec" id="detrec"><button class="btn sec sm" id="rb" onclick="startRec(\'det\','+j.id+')">&#127908; RECORD VOICE NOTE</button><span id="rt"></span></div>';
   if(isStaff()){
+    if(j.status==="DONE") h+='<div class="muted" style="margin-top:12px">CUSTOMER MESSAGE: '+(j.customer_notified_at?'SENT '+fmt(j.customer_notified_at):'WAITING IN MESSAGES TAB (OFFICE WHATSAPP)')+'</div>';
     h+='<h4 style="margin:16px 0 4px">JOB STATUS</h4><div class="row"><select id="jst">'+["NEW","IN PROGRESS","DONE","DELIVERED","CANCELLED"].map(function(x){return '<option'+(x===j.status?" selected":"")+'>'+x+'</option>';}).join("")+'</select><button class="btn sm" style="flex:none" onclick="setJobStatus('+j.id+')">SAVE STATUS</button></div>';
   }
   h+='<div style="margin-top:16px;text-align:right"><button class="btn sec" onclick="closeJob()">CLOSE</button></div></div></div>';
@@ -476,7 +483,7 @@ function newView(){
   return h;
 }
 function fileButtons(pre,jobId){
-  var m=pre==="n"?"'new'":"'det',"+jobId;
+  var m=pre==="n"?"'new'":(pre==="l"?"'det',"+jobId+",'ledger'":"'det',"+jobId);
   return '<div class="rec"><button class="btn sec sm" onclick="$(\''+pre+'cam\').click()">&#128247; TAKE PHOTO</button><button class="btn sec sm" onclick="$(\''+pre+'pic\').click()">&#128444; UPLOAD PHOTO</button><button class="btn sec sm" onclick="$(\''+pre+'pdf\').click()">&#128196; UPLOAD PDF</button></div>'
    +'<input type="file" id="'+pre+'cam" accept="image/*" capture="environment" style="display:none" onchange="pickFiles(this,'+m+')">'
    +'<input type="file" id="'+pre+'pic" accept="image/*" multiple style="display:none" onchange="pickFiles(this,'+m+')">'
@@ -496,7 +503,7 @@ function compressImage(file){
   });
 }
 var OKMIME={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/heic":"heic","application/pdf":"pdf"};
-async function pickFiles(input,mode,jobId){
+async function pickFiles(input,mode,jobId,kind){
   var files=[].slice.call(input.files||[]); input.value="";
   var items=[], bad="";
   for(var i=0;i<files.length;i++){
@@ -514,16 +521,17 @@ async function pickFiles(input,mode,jobId){
     render();
   } else {
     var err="";
-    for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j]); if(e) err+=" "+e; }
+    if(kind==="ledger"&&items.length) await saveLedger(jobId,true);
+    for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j],kind); if(e) err+=" "+e; }
     if(err) flash(err,1); else if(items.length) flash("FILE ADDED");
     await openJob(jobId); render();
   }
 }
-async function uploadFile(jobId,it){
+async function uploadFile(jobId,it,kind){
   var path=jobId+"/"+Date.now()+"_"+Math.floor(Math.random()*1e6)+"."+it.ext;
   var u=await sb.storage.from(FBUCKET).upload(path,it.blob,{contentType:it.mime,upsert:false});
   if(u.error) return "FILE UPLOAD FAILED: "+u.error.message;
-  var r=await sb.from("erp_job_files").insert({job_id:jobId,path:path,name:String(it.name||"").slice(0,120),mime:it.mime});
+  var r=await sb.from("erp_job_files").insert({job_id:jobId,path:path,name:String(it.name||"").slice(0,120),mime:it.mime,kind:kind||"job"});
   if(r.error) return "FILE SAVE FAILED: "+r.error.message;
   return "";
 }
@@ -616,6 +624,66 @@ async function savePerson(id){
   var r=await sb.from("erp_profiles").update({role:role,department:dep,approved:$("a"+id).value==="1"}).eq("id",id);
   flash(r.error?r.error.message:"SAVED",!!r.error);
   await loadPeople(); await loadCustomers(); render();
+}
+
+/* ============ LEDGER + CUSTOMER MESSAGES ============ */
+function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
+function ledgerHtml(j){
+  if(!canLedger()) return "";
+  var h='<h4 style="margin:16px 0 4px">JOB LEDGER (FOR BILLING)</h4>';
+  var ps=deptSteps(j,"PRODUCTION"), fin=j.status==="DONE"||j.status==="DELIVERED"||(ps.length&&!ps.some(function(x){return x.status==="PENDING";}));
+  if(!fin) return h+'<div class="muted">LEDGER OPENS WHEN THE PRODUCTION PROCESSES ARE FINISHED.</div>';
+  if(!S.ledger||S.ledger.id!==j.id) return h+'<div class="muted">LOADING...</div>';
+  var L=S.ledger.row||{};
+  h+='<div class="row"><div><label>LABEL MODEL / MATERIAL</label><input type="text" id="lgm" placeholder="EG. SATIN TAFFETA" value="'+esc(L.model||"")+'"></div><div><label>PRINTED SIDES</label><select id="lgs">'+["","FRONT ONLY","FRONT + BACK"].map(function(x){return '<option value="'+x+'"'+((L.sides||"")===x?" selected":"")+'>'+(x||"-- SELECT --")+'</option>';}).join("")+'</select></div></div>';
+  h+='<div class="row"><div><label>COLOURS PRINTED</label><input type="number" id="lgc" min="0" value="'+esc(L.colours==null?"":L.colours)+'"></div><div><label>TOTAL ROLLS</label><input type="number" id="lgr" min="0" value="'+esc(L.rolls==null?"":L.rolls)+'"></div></div>';
+  h+='<label>BREAKUP QUANTITIES</label><textarea id="lgb" placeholder="EG. ROLL 1 - 1000 / ROLL 2 - 1500">'+esc(L.breakup||"")+'</textarea>';
+  h+='<label>NOTES</label><input type="text" id="lgn" value="'+esc(L.notes||"")+'">';
+  h+='<label>PHOTOS OF FINISHED LABELS / STICKERS</label>';
+  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list.filter(function(f){return f.kind==="ledger";}):[];
+  if(fl.length){ h+='<div class="chips">'; fl.forEach(function(f){ h+=f.mime.indexOf("image/")===0?'<a href="'+esc(f.url)+'" target="_blank" rel="noopener"><img src="'+esc(f.url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px"></a>':'<a class="btn sec sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">&#128196; '+esc(f.name||"PDF")+'</a>'; }); h+='</div>'; }
+  h+=fileButtons("l",j.id);
+  h+='<div style="margin-top:10px"><button class="btn sm" onclick="saveLedger('+j.id+')">SAVE LEDGER</button>'+(L.updated_at?' <span class="muted">SAVED '+fmt(L.updated_at)+'</span>':'')+'</div>';
+  return h;
+}
+async function saveLedger(jobId,quiet){
+  if(!$("lgm")) return;
+  var n=function(id){ var v=$(id).value; return v===""?null:parseInt(v,10); };
+  var row={job_id:jobId,model:up($("lgm").value),sides:$("lgs").value,colours:n("lgc"),rolls:n("lgr"),breakup:up($("lgb").value),notes:up($("lgn").value),updated_by:S.user.id,updated_at:new Date().toISOString()};
+  var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id"});
+  if(r.error){ flash(r.error.message,1); render(); return; }
+  S.ledger={id:jobId,row:row};
+  if(!quiet){ flash("LEDGER SAVED"); render(); renderModalOnly(); }
+}
+function pendMsgs(){ return S.jobs.filter(function(j){ return j.status==="DONE"&&!j.customer_notified_at; }); }
+function waLink(j){
+  var c=j.customer||{}, ph=String(c.phone||"").replace(/\D/g,"");
+  if(ph.length===10) ph="91"+ph; if(ph.length<11) return "";
+  var t="JOB "+j.job_no+" ("+j.title+") IS FINISHED. PLEASE CONTACT US FOR DELIVERY. THANK YOU.";
+  return "https://wa.me/"+ph+"?text="+encodeURIComponent(t);
+}
+function msgRow(j,sent){
+  var c=j.customer||{}, w=waLink(j);
+  var h='<div class="card"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div><div class="muted">'+esc(c.company||c.full_name||c.email||"")+' '+esc(c.phone||"")+'</div>'+(sent?'<div class="muted">SENT '+fmt(j.customer_notified_at)+'</div>':'')+'</div></div><div class="row" style="margin-top:8px">';
+  h+=w?'<button class="btn green sm" onclick="sendWA('+j.id+')">&#128172; '+(sent?'SEND AGAIN':'SEND ON WHATSAPP')+'</button>':'<span class="muted">NO VALID MOBILE. ADD IT IN PEOPLE - EDIT DETAILS.</span>';
+  if(!sent) h+='<button class="btn sec sm" onclick="markSent('+j.id+')">MARK SENT (NO MESSAGE)</button>';
+  return h+'</div></div>';
+}
+function msgView(){
+  var p=pendMsgs(), sent=S.jobs.filter(function(j){return j.status==="DONE"&&j.customer_notified_at;}).slice(0,10);
+  var h='<div class="card"><h3 style="margin-top:0">FINISHED JOBS - MESSAGE TO CUSTOMER</h3><p class="muted">THE MESSAGE GOES FROM THE WHATSAPP NUMBER LOGGED IN ON THIS PHONE / PC, SO EVERY CUSTOMER GETS IT FROM THE SAME OFFICE NUMBER. CLICK SEND, WHATSAPP OPENS WITH THE MESSAGE READY, THEN PRESS SEND IN WHATSAPP.</p></div>';
+  h+=p.length?p.map(function(j){return msgRow(j,false);}).join(""):'<div class="card muted">NO PENDING MESSAGES.</div>';
+  if(sent.length) h+='<h4 style="margin:16px 0 4px">RECENTLY SENT</h4>'+sent.map(function(j){return msgRow(j,true);}).join("");
+  return h;
+}
+async function markSent(id){
+  var r=await sb.from("erp_jobs").update({customer_notified_at:new Date().toISOString()}).eq("id",id);
+  if(r.error) flash(r.error.message,1); await loadJobs(); render();
+}
+async function sendWA(id){
+  var j=S.jobs.filter(function(x){return x.id===id;})[0]; if(!j) return;
+  var w=waLink(j); if(w) window.open(w,"_blank");
+  await markSent(id);
 }
 
 /* ============ ADMIN: PROCESSES ============ */
