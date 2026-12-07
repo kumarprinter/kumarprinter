@@ -95,7 +95,7 @@ function isSuper(){ return !!(S.profile && S.profile.role==="admin" && S.profile
 function isAdmin(){ return !!(S.profile && S.profile.role==="admin" && (S.profile.department==="ALL"||S.profile.department==="DESIGNING"||S.profile.department==="PRODUCTION")); }
 function allowedProc(p){ var q=S.profile; if(q.role==="customer") return (q.department==="DESIGNING"||q.department==="PRODUCTION")?p.department===q.department:true; return q.department==="ALL"||p.department===q.department; }
 function deptLabel(v){ return v==="BOTH"?"DESIGN + PRODUCTION":v; }
-function applyDept(){ var p=S.profile; if(!p) return; if(p.role==="customer") S.dept="ALL"; else if(p.department==="DESIGNING"||p.department==="PRODUCTION") S.dept=p.department; else if(p.department==="ALL") S.dept=(S.dept==="PRODUCTION"?"PRODUCTION":"DESIGNING"); }
+function applyDept(){ var p=S.profile; if(!p) return; if(p.role==="customer") S.dept=(p.department==="BOTH"?(S.dept==="PRODUCTION"?"PRODUCTION":"DESIGNING"):(p.department==="DESIGNING"||p.department==="PRODUCTION"?p.department:"ALL")); else if(p.department==="DESIGNING"||p.department==="PRODUCTION") S.dept=p.department; else if(p.department==="ALL") S.dept=(S.dept==="PRODUCTION"?"PRODUCTION":"DESIGNING"); }
 function flash(m,e){ S.msg=e?"":m; S.err=e?m:""; }
 function up(v){ return String(v||"").toUpperCase().trim(); }
 
@@ -213,9 +213,10 @@ function head(){
   return '<header><b>JOB TRACKER</b>'+deptSwitch()+'<span class="sp"></span><span class="who">'+who+'</span>'+(S.user?'<button class="btn sec sm" onclick="doLogout()">LOGOUT</button>':'')+'</header>';
 }
 function deptSwitch(){
-  var p=S.profile; if(!p||!p.approved||p.role==="customer") return "";
-  if(p.department==="DESIGNING"||p.department==="PRODUCTION") return '<span class="dbadge">'+p.department+'</span>';
-  if(p.department!=="ALL") return "";
+  var p=S.profile; if(!p||!p.approved) return "";
+  if(p.role==="customer"&&p.department!=="BOTH") return "";
+  if(p.role!=="customer"&&(p.department==="DESIGNING"||p.department==="PRODUCTION")) return '<span class="dbadge">'+p.department+'</span>';
+  if(p.department!=="ALL"&&p.department!=="BOTH") return "";
   return '<span class="seg">'+["DESIGNING","PRODUCTION"].map(function(d){
     return '<button class="dsw'+(S.dept===d?" on":"")+'" onclick="setDept(\''+d+'\')">'+d+' ('+deptCount(d)+')</button>';
   }).join("")+'</span>';
