@@ -365,7 +365,7 @@ function jobModal(){
   });
   if(isStaff()){
     var have={}; j.steps.forEach(function(s){have[s.process_name]=1;});
-    var avail=S.processes.filter(function(p){return p.active&&allowedProc(p)&&(isStaff()?p.department===S.dept:true)&&!have[p.name];});
+    var avail=S.processes.filter(function(p){return p.active&&allowedProc(p)&&(S.dept==="ALL"||p.department===S.dept)&&!have[p.name];});
     if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
   }
   h+='<h4 style="margin:16px 0 4px">PHOTOS / PDF</h4>';
@@ -469,7 +469,7 @@ function newView(){
   }
   h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM" value="'+esc(D.nt||"")+'">';
   h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS">'+esc(D.nd||"")+'</textarea>';
-  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p)&&(isStaff()?p.department===S.dept:true);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
+  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active&&allowedProc(p)&&(S.dept==="ALL"||p.department===S.dept);}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"'+((D.np||[]).indexOf(p.name)>=0?" checked":"")+'> '+esc(p.name)+'</label>';}).join("")+'</div>';
   h+='<label>PHOTOS / PDF (OPTIONAL)</label><div id="nfl"></div>'+fileButtons("n");
   h+='<label>VOICE NOTES (OPTIONAL)</label><div id="nal"></div><div class="rec"><button class="btn sec sm" id="nrb" onclick="startRec(\'new\')">&#127908; RECORD VOICE NOTE</button><span id="nrt"></span></div>';
   h+='<div style="margin-top:16px"><button class="btn" id="sv" onclick="saveJob()">CREATE JOB CARD</button></div></div>';
