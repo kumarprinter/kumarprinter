@@ -97,6 +97,7 @@ async function boot(){
   S.user = r.data.session ? r.data.session.user : null;
   sb.auth.onAuthStateChange(function(ev,sess){
     var u = sess ? sess.user : null;
+    if(ev==="PASSWORD_RECOVERY"){ S.recovery=true; render(); }
     if((u&&u.id)!==(S.user&&S.user.id)){ S.user=u; S.profile=null; load(); }
   });
   await load();
@@ -144,11 +145,35 @@ async function doSignup(){
   else if(!r.data.session){ flash("ACCOUNT CREATED. CHECK YOUR EMAIL AND CLICK THE CONFIRM LINK, THEN LOGIN. ADMIN WILL APPROVE YOUR ACCESS."); S.authMode="login"; }
   render();
 }
+async function doForgot(){
+  var em=$("em").value.trim();
+  if(!em){ flash("ENTER YOUR EMAIL FIRST, THEN CLICK FORGOT PASSWORD",1); render(); return; }
+  var r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});
+  if(r.error) flash(r.error.message,1); else flash("PASSWORD RESET LINK SENT. CHECK YOUR EMAIL (ALSO SPAM FOLDER) AND CLICK THE LINK.");
+  render();
+}
+function recoveryView(){
+  var h='<header><b>KUMAR PRINTER</b><span class="who">JOB TRACKER</span></header><main><div class="card center"><h3 style="margin-top:0">SET NEW PASSWORD</h3>';
+  if(S.err) h+='<div class="err">'+esc(S.err)+'</div>';
+  h+='<label>NEW PASSWORD (MIN 8 CHARACTERS)</label><input type="password" id="np1" autocomplete="new-password"><label>CONFIRM PASSWORD</label><input type="password" id="np2" autocomplete="new-password"><div style="margin-top:14px"><button class="btn" onclick="doSetPassword()">SAVE PASSWORD</button></div></div></main>';
+  return h;
+}
+async function doSetPassword(){
+  var a=$("np1").value, b=$("np2").value;
+  if(a.length<8){ flash("PASSWORD MUST BE AT LEAST 8 CHARACTERS",1); render(); return; }
+  if(a!==b){ flash("PASSWORDS DO NOT MATCH",1); render(); return; }
+  var r=await sb.auth.updateUser({password:a});
+  if(r.error){ flash(r.error.message,1); render(); return; }
+  S.recovery=false; flash("PASSWORD SAVED");
+  history.replaceState(null,"",location.pathname);
+  await load();
+}
 async function doLogout(){ await sb.auth.signOut(); S.user=null; S.profile=null; S.jobs=[]; render(); }
 
 /* ============ RENDER ============ */
 function render(){
   var a=$("app");
+  if(S.recovery){ a.innerHTML=recoveryView(); return; }
   if(!S.user){ a.innerHTML=authView(); return; }
   if(!S.profile){ a.innerHTML=head()+'<main><div class="card">LOADING...</div></main>'; return; }
   if(!S.profile.approved){
@@ -185,6 +210,7 @@ function authView(){
   h+='<label>EMAIL</label><input type="email" id="em" autocomplete="username"><label>PASSWORD</label><input type="password" id="pw" autocomplete="'+(m==="login"?"current-password":"new-password")+'">';
   h+='<div style="margin-top:14px"><button class="btn" onclick="'+(m==="login"?"doLogin()":"doSignup()")+'">'+(m==="login"?"LOGIN":"CREATE ACCOUNT")+'</button> ';
   h+='<button class="btn sec" onclick="S.authMode=\''+(m==="login"?"signup":"login")+'\';flash(\'\');render()">'+(m==="login"?"NEW CUSTOMER? SIGN UP":"BACK TO LOGIN")+'</button></div>';
+  if(m==="login") h+='<div style="margin-top:12px"><button class="btn sec sm" onclick="doForgot()">FORGOT PASSWORD?</button></div>';
   if(m==="signup") h+='<p class="muted">AFTER SIGN UP, KUMAR PRINTER WILL APPROVE YOUR ACCESS.</p>';
   h+='</div></main>';
   return h;
