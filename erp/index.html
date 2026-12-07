@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>KUMAR PRINTER JOB TRACKER</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f3f5f8;color:#1b2430;font-size:15px}
+button,input,select,textarea{font:inherit}
+input,select,textarea{width:100%;padding:10px;border:1px solid #c5ccd6;border-radius:8px;background:#fff}
+input[type=text],textarea,.up{text-transform:uppercase}
+input[type=email],input[type=password]{text-transform:none}
+textarea{min-height:80px;resize:vertical}
+label{display:block;font-size:12px;font-weight:700;color:#4a5668;margin:12px 0 4px;letter-spacing:.3px}
+.btn{border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;background:#1f4fd8;color:#fff}
+.btn.sec{background:#e4e9f2;color:#1b2430}
+.btn.red{background:#c62828}
+.btn.green{background:#1b8a3c}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+header{background:#14213d;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header b{font-size:16px;letter-spacing:.5px}
+header .sp{flex:1}
+header .who{font-size:12px;opacity:.85}
+nav{display:flex;gap:6px;padding:10px 14px;background:#fff;border-bottom:1px solid #dde2ea;overflow-x:auto}
+nav button{border:0;background:#eef1f6;padding:8px 14px;border-radius:20px;font-weight:700;cursor:pointer;white-space:nowrap}
+nav button.on{background:#1f4fd8;color:#fff}
+main{max-width:900px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.center{max-width:420px;margin:40px auto}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1;min-width:140px}
+.badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:800}
+.s-NEW{background:#e3ebff;color:#1f4fd8}
+.s-IN\ PROGRESS{background:#fff1d6;color:#a35a00}
+.s-DONE{background:#d9f5e1;color:#14702f}
+.s-DELIVERED{background:#e8e8e8;color:#444}
+.s-CANCELLED{background:#fde0e0;color:#a31515}
+.jobtop{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.jno{font-weight:800;font-size:13px;color:#1f4fd8}
+.jt{font-weight:800;font-size:16px;margin:2px 0}
+.muted{color:#6b778a;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{padding:4px 10px;border-radius:14px;font-size:12px;font-weight:700}
+.chip.ok{background:#d9f5e1;color:#14702f}
+.chip.wait{background:#f1f1f1;color:#666}
+.step{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #eef0f4}
+.step:last-child{border:0}
+.dot{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none;font-size:14px}
+.dot.ok{background:#1b8a3c;color:#fff}
+.dot.wait{background:#e4e9f2;color:#6b778a}
+.modal{position:fixed;inset:0;background:rgba(10,20,40,.55);z-index:20;overflow:auto;padding:14px}
+.modal .box{background:#fff;max-width:640px;margin:20px auto;border-radius:14px;padding:16px}
+.err{background:#fde0e0;color:#a31515;padding:10px;border-radius:8px;margin:10px 0;font-size:14px}
+.ok{background:#d9f5e1;color:#14702f;padding:10px;border-radius:8px;margin:10px 0;font-size:14px}
+.rec{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.rec audio{height:36px;max-width:100%}
+.pl{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}
+.chk{display:flex;flex-wrap:wrap;gap:8px}
+.chk label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 12px;background:#eef1f6;border-radius:20px;font-size:13px;cursor:pointer}
+.chk input{width:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 6px;border-bottom:1px solid #eef0f4;text-align:left;vertical-align:middle}
+.recdot{width:10px;height:10px;border-radius:50%;background:#c62828;display:inline-block;animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.2}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
+<script>
+/* ============ CONFIG ============ */
+var SUPABASE_URL = "https://sfsbuxzqcjcpkcuysfda.supabase.co";
+var SUPABASE_KEY = "sb_publishable_4Q0AWuoi4_-bpTZX8wkJEQ_6sFuoAju";
+var BUCKET = "erp-audio";
+/* ================================== */
+
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+var S = { user:null, profile:null, tab:"jobs", jobs:[], processes:[], customers:[], people:[], filter:"OPEN", q:"", msg:"", err:"", openJob:null, newAudio:[], busy:false };
+var rec = { mr:null, chunks:[], stream:null, timer:null, secs:0 };
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function $(id){ return document.getElementById(id); }
+function fmt(d){ if(!d) return ""; return new Date(d).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",hour:"numeric",minute:"2-digit",hour12:true}).toUpperCase(); }
+function fmtD(d){ if(!d) return ""; var p=d.split("-"); return p[2]+"-"+p[1]+"-"+p[0]; }
+function isStaff(){ return S.profile && (S.profile.role==="admin"||S.profile.role==="staff"); }
+function isAdmin(){ return S.profile && S.profile.role==="admin"; }
+function flash(m,e){ S.msg=e?"":m; S.err=e?m:""; }
+function up(v){ return String(v||"").toUpperCase().trim(); }
+
+/* ============ AUTH ============ */
+async function boot(){
+  var r = await sb.auth.getSession();
+  S.user = r.data.session ? r.data.session.user : null;
+  sb.auth.onAuthStateChange(function(ev,sess){
+    var u = sess ? sess.user : null;
+    if((u&&u.id)!==(S.user&&S.user.id)){ S.user=u; S.profile=null; load(); }
+  });
+  await load();
+}
+async function load(){
+  if(!S.user){ S.profile=null; render(); return; }
+  var p = await sb.from("erp_profiles").select("*").eq("id",S.user.id).maybeSingle();
+  S.profile = p.data;
+  if(S.profile && S.profile.approved){ await refreshAll(); }
+  render();
+}
+async function refreshAll(){
+  await Promise.all([loadProcesses(), loadJobs()]);
+  if(isStaff()) await loadCustomers();
+  if(isAdmin()) await loadPeople();
+}
+async function loadProcesses(){
+  var r = await sb.from("erp_processes").select("*").order("sort");
+  S.processes = r.data||[];
+}
+async function loadJobs(){
+  var r = await sb.from("erp_jobs").select("*, customer:erp_profiles!customer_id(full_name,company,phone), steps:erp_job_steps(*)").order("id",{ascending:false}).limit(300);
+  if(r.error){ flash("COULD NOT LOAD JOBS: "+r.error.message,1); return; }
+  S.jobs = (r.data||[]).map(function(j){ j.steps=(j.steps||[]).sort(function(a,b){return a.seq-b.seq;}); return j; });
+}
+async function loadCustomers(){
+  var r = await sb.from("erp_profiles").select("id,full_name,company,phone").eq("role","customer").eq("approved",true).order("full_name");
+  S.customers = r.data||[];
+}
+async function loadPeople(){
+  var r = await sb.from("erp_profiles").select("*").order("created_at",{ascending:false});
+  S.people = r.data||[];
+}
+async function doLogin(){
+  S.busy=true; flash("");
+  var r = await sb.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+  S.busy=false;
+  if(r.error){ flash(r.error.message,1); render(); }
+}
+async function doSignup(){
+  var name=up($("sn").value), ph=$("sp").value.trim(), co=up($("sc").value), em=$("em").value.trim(), pw=$("pw").value;
+  if(!name||!em||pw.length<8){ flash("ENTER NAME, EMAIL AND PASSWORD (MIN 8 CHARACTERS)",1); render(); return; }
+  var r = await sb.auth.signUp({email:em,password:pw,options:{data:{full_name:name,phone:ph,company:co}}});
+  if(r.error){ flash(r.error.message,1); }
+  else if(!r.data.session){ flash("ACCOUNT CREATED. CHECK YOUR EMAIL AND CLICK THE CONFIRM LINK, THEN LOGIN. ADMIN WILL APPROVE YOUR ACCESS."); S.authMode="login"; }
+  render();
+}
+async function doLogout(){ await sb.auth.signOut(); S.user=null; S.profile=null; S.jobs=[]; render(); }
+
+/* ============ RENDER ============ */
+function render(){
+  var a=$("app");
+  if(!S.user){ a.innerHTML=authView(); return; }
+  if(!S.profile){ a.innerHTML=head()+'<main><div class="card">LOADING...</div></main>'; return; }
+  if(!S.profile.approved){
+    a.innerHTML=head()+'<main><div class="card center"><h3>WAITING FOR APPROVAL</h3><p>YOUR ACCOUNT IS CREATED. KUMAR PRINTER ADMIN WILL APPROVE IT SOON. PLEASE CHECK BACK LATER.</p><button class="btn sec" onclick="load()">REFRESH</button></div></main>';
+    return;
+  }
+  var tabs=[["jobs","JOBS"],["new","+ NEW JOB"]];
+  if(isAdmin()){ tabs.push(["people","PEOPLE"]); tabs.push(["proc","PROCESSES"]); }
+  var h=head()+'<nav>'+tabs.map(function(t){return '<button class="'+(S.tab===t[0]?"on":"")+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>';}).join("")+'</nav><main>';
+  if(S.msg) h+='<div class="ok">'+esc(S.msg)+'</div>';
+  if(S.err) h+='<div class="err">'+esc(S.err)+'</div>';
+  if(S.tab==="jobs") h+=jobsView();
+  else if(S.tab==="new") h+=newView();
+  else if(S.tab==="people") h+=peopleView();
+  else if(S.tab==="proc") h+=procView();
+  h+='</main>';
+  a.innerHTML=h;
+  if(S.tab==="new") drawNewAudio();
+}
+function head(){
+  var who=S.profile?esc(S.profile.full_name||S.user.email)+" ("+esc(S.profile.role.toUpperCase())+")":"";
+  return '<header><b>KUMAR PRINTER</b><span class="who">JOB TRACKER</span><span class="sp"></span><span class="who">'+who+'</span>'+(S.user?'<button class="btn sec sm" onclick="doLogout()">LOGOUT</button>':'')+'</header>';
+}
+function setTab(t){ S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); }
+
+function authView(){
+  var m=S.authMode||"login", h='<header><b>KUMAR PRINTER</b><span class="who">JOB TRACKER</span></header><main><div class="card center">';
+  h+='<h3 style="margin-top:0">'+(m==="login"?"LOGIN":"CREATE ACCOUNT")+'</h3>';
+  if(S.msg) h+='<div class="ok">'+esc(S.msg)+'</div>';
+  if(S.err) h+='<div class="err">'+esc(S.err)+'</div>';
+  if(m==="signup"){
+    h+='<label>YOUR NAME</label><input type="text" id="sn"><label>COMPANY</label><input type="text" id="sc"><label>MOBILE NUMBER</label><input type="text" id="sp" class="up" inputmode="tel">';
+  }
+  h+='<label>EMAIL</label><input type="email" id="em" autocomplete="username"><label>PASSWORD</label><input type="password" id="pw" autocomplete="'+(m==="login"?"current-password":"new-password")+'">';
+  h+='<div style="margin-top:14px"><button class="btn" onclick="'+(m==="login"?"doLogin()":"doSignup()")+'">'+(m==="login"?"LOGIN":"CREATE ACCOUNT")+'</button> ';
+  h+='<button class="btn sec" onclick="S.authMode=\''+(m==="login"?"signup":"login")+'\';flash(\'\');render()">'+(m==="login"?"NEW CUSTOMER? SIGN UP":"BACK TO LOGIN")+'</button></div>';
+  if(m==="signup") h+='<p class="muted">AFTER SIGN UP, KUMAR PRINTER WILL APPROVE YOUR ACCESS.</p>';
+  h+='</div></main>';
+  return h;
+}
+
+/* ============ JOBS LIST ============ */
+function jobsView(){
+  var q=S.q.toUpperCase();
+  var list=S.jobs.filter(function(j){
+    if(S.filter==="OPEN" && !(j.status==="NEW"||j.status==="IN PROGRESS")) return false;
+    if(S.filter==="DONE" && !(j.status==="DONE"||j.status==="DELIVERED")) return false;
+    if(q){ var t=(j.job_no+" "+j.title+" "+((j.customer&&j.customer.full_name)||"")+" "+((j.customer&&j.customer.company)||"")).toUpperCase(); if(t.indexOf(q)<0) return false; }
+    return true;
+  });
+  var h='<div class="card"><div class="row"><input type="text" placeholder="SEARCH JOB NO / TITLE / CUSTOMER" value="'+esc(S.q)+'" oninput="S.q=this.value;renderList()" id="qbox">';
+  h+='<select onchange="S.filter=this.value;render()"><option value="OPEN"'+(S.filter==="OPEN"?" selected":"")+'>OPEN JOBS</option><option value="DONE"'+(S.filter==="DONE"?" selected":"")+'>FINISHED</option><option value="ALL"'+(S.filter==="ALL"?" selected":"")+'>ALL</option></select>';
+  h+='<button class="btn sec" onclick="refreshJobs()">REFRESH</button></div></div><div id="jl">'+listHtml(list)+'</div>';
+  if(S.openJob) h+=jobModal();
+  return h;
+}
+function renderList(){
+  var q=S.q.toUpperCase();
+  var list=S.jobs.filter(function(j){
+    if(S.filter==="OPEN" && !(j.status==="NEW"||j.status==="IN PROGRESS")) return false;
+    if(S.filter==="DONE" && !(j.status==="DONE"||j.status==="DELIVERED")) return false;
+    if(q){ var t=(j.job_no+" "+j.title+" "+((j.customer&&j.customer.full_name)||"")+" "+((j.customer&&j.customer.company)||"")).toUpperCase(); if(t.indexOf(q)<0) return false; }
+    return true;
+  });
+  $("jl").innerHTML=listHtml(list);
+}
+function listHtml(list){
+  if(!list.length) return '<div class="card muted">NO JOBS FOUND.</div>';
+  return list.map(function(j){
+    var c=j.customer||{};
+    var h='<div class="card" style="cursor:pointer" onclick="openJob('+j.id+')"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div>';
+    if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+'</div>';
+    h+='<div class="muted">CREATED '+fmt(j.created_at)+(j.due_date?" | DUE "+fmtD(j.due_date):"")+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
+    if(j.steps.length){
+      h+='<div class="chips">'+j.steps.map(function(s){
+        return s.status==="DONE"?'<span class="chip ok">&#10003; '+esc(s.process_name)+' DONE '+fmt(s.done_at)+'</span>':'<span class="chip wait">&#9203; '+esc(s.process_name)+' PENDING</span>';
+      }).join("")+'</div>';
+    }
+    return h+'</div>';
+  }).join("");
+}
+async function refreshJobs(){ await loadJobs(); render(); }
+
+/* ============ JOB DETAIL ============ */
+async function openJob(id){
+  S.openJob=id; S.audioUrls={}; render();
+  var r=await sb.from("erp_job_audio").select("*").eq("job_id",id).order("id");
+  var out=[];
+  for(var i=0;i<(r.data||[]).length;i++){
+    var a=r.data[i], u=await sb.storage.from(BUCKET).createSignedUrl(a.path,3600);
+    if(u.data) out.push({id:a.id,url:u.data.signedUrl,at:a.created_at});
+  }
+  S.audioUrls={id:id,list:out}; renderModalOnly();
+}
+function closeJob(){ S.openJob=null; stopRec(true); render(); }
+function renderModalOnly(){ var m=$("jm"); if(m) m.outerHTML=jobModal(); }
+function jobModal(){
+  var j=S.jobs.filter(function(x){return x.id===S.openJob;})[0]; if(!j) return "";
+  var c=j.customer||{}, h='<div class="modal" id="jm"><div class="box"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div></div><span class="badge s-'+esc(j.status)+'">'+esc(j.status)+'</span></div>';
+  if(isStaff()) h+='<div class="muted">'+esc(c.full_name||"")+(c.company?" - "+esc(c.company):"")+(c.phone?" - "+esc(c.phone):"")+'</div>';
+  h+='<table style="margin-top:8px"><tr><th>DETAILS</th><td>'+esc(j.details).replace(/\n/g,"<br>")+'</td></tr><tr><th>QUANTITY</th><td>'+esc(j.quantity)+'</td></tr><tr><th>SIZE</th><td>'+esc(j.size)+'</td></tr><tr><th>MATERIAL</th><td>'+esc(j.material)+'</td></tr><tr><th>DUE DATE</th><td>'+fmtD(j.due_date)+'</td></tr><tr><th>CREATED</th><td>'+fmt(j.created_at)+'</td></tr></table>';
+  h+='<h4 style="margin:16px 0 4px">PROCESS STATUS</h4>';
+  if(!j.steps.length) h+='<div class="muted">NO PROCESS ADDED YET.</div>';
+  j.steps.forEach(function(s){
+    var ok=s.status==="DONE";
+    h+='<div class="step"><div class="dot '+(ok?"ok":"wait")+'">'+(ok?"&#10003;":s.seq)+'</div><div style="flex:1"><b>'+esc(s.process_name)+'</b> - '+(ok?'<span style="color:#14702f;font-weight:800">DONE '+fmt(s.done_at)+'</span>':'<span class="muted" style="font-weight:800">PENDING</span>');
+    if(s.note) h+='<div class="muted">NOTE: '+esc(s.note)+'</div>';
+    if(isStaff()){
+      if(!ok) h+='<div class="row" style="margin-top:6px"><input type="text" id="n'+s.id+'" placeholder="NOTE FOR CUSTOMER (OPTIONAL)"><button class="btn green sm" style="flex:none" onclick="markStep('+s.id+',true)">MARK DONE</button></div>';
+      else h+='<div style="margin-top:4px"><button class="btn sec sm" onclick="markStep('+s.id+',false)">UNDO</button></div>';
+      if(isAdmin()) h+='<div style="margin-top:4px"><button class="btn sec sm" onclick="delStep('+s.id+')">REMOVE STEP</button></div>';
+    }
+    h+='</div></div>';
+  });
+  if(isStaff()){
+    var have={}; j.steps.forEach(function(s){have[s.process_name]=1;});
+    var avail=S.processes.filter(function(p){return p.active&&!have[p.name];});
+    if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
+  }
+  h+='<h4 style="margin:16px 0 4px">VOICE NOTES</h4>';
+  var al=(S.audioUrls&&S.audioUrls.id===j.id)?S.audioUrls.list:null;
+  if(al===null) h+='<div class="muted">LOADING...</div>';
+  else if(!al.length) h+='<div class="muted">NO VOICE NOTES.</div>';
+  else al.forEach(function(a){ h+='<div class="pl"><audio controls preload="none" src="'+esc(a.url)+'"></audio><span class="muted">'+fmt(a.at)+'</span></div>'; });
+  h+='<div class="rec" id="detrec"><button class="btn sec sm" id="rb" onclick="startRec(\'det\','+j.id+')">&#127908; RECORD VOICE NOTE</button><span id="rt"></span></div>';
+  if(isStaff()){
+    h+='<h4 style="margin:16px 0 4px">JOB STATUS</h4><div class="row"><select id="jst">'+["NEW","IN PROGRESS","DONE","DELIVERED","CANCELLED"].map(function(x){return '<option'+(x===j.status?" selected":"")+'>'+x+'</option>';}).join("")+'</select><button class="btn sm" style="flex:none" onclick="setJobStatus('+j.id+')">SAVE STATUS</button></div>';
+  }
+  h+='<div style="margin-top:16px;text-align:right"><button class="btn sec" onclick="closeJob()">CLOSE</button></div></div></div>';
+  return h;
+}
+async function markStep(id,done){
+  var note="";
+  if(done){ var el=$("n"+id); note=el?up(el.value):""; }
+  var upd={status:done?"DONE":"PENDING"}; if(done) upd.note=note;
+  var r=await sb.from("erp_job_steps").update(upd).eq("id",id);
+  if(r.error){ flash(r.error.message,1); }
+  await loadJobs(); render(); renderModalOnly();
+}
+async function delStep(id){ if(!confirm("REMOVE THIS PROCESS STEP?")) return; await sb.from("erp_job_steps").delete().eq("id",id); await loadJobs(); render(); }
+async function addStep(jobId){
+  var j=S.jobs.filter(function(x){return x.id===jobId;})[0]; var mx=0; j.steps.forEach(function(s){ if(s.seq>mx) mx=s.seq; });
+  var r=await sb.from("erp_job_steps").insert({job_id:jobId,process_name:$("addp").value,seq:mx+1});
+  if(r.error) flash(r.error.message,1);
+  await loadJobs(); render();
+}
+async function setJobStatus(id){
+  var r=await sb.from("erp_jobs").update({status:$("jst").value}).eq("id",id);
+  if(r.error) flash(r.error.message,1);
+  await loadJobs(); render();
+}
+
+/* ============ AUDIO ============ */
+function pickMime(){
+  var c=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"];
+  for(var i=0;i<c.length;i++){ if(window.MediaRecorder&&MediaRecorder.isTypeSupported(c[i])) return c[i]; }
+  return "";
+}
+function extOf(m){ return m.indexOf("mp4")>=0?"m4a":m.indexOf("ogg")>=0?"ogg":"webm"; }
+async function startRec(mode,jobId){
+  if(!navigator.mediaDevices||!window.MediaRecorder){ flash("THIS BROWSER CANNOT RECORD AUDIO",1); render(); return; }
+  try{ rec.stream=await navigator.mediaDevices.getUserMedia({audio:true}); }catch(e){ flash("MICROPHONE PERMISSION DENIED",1); render(); return; }
+  var mime=pickMime(); rec.chunks=[]; rec.mime=mime||"audio/webm"; rec.mode=mode; rec.jobId=jobId; rec.secs=0;
+  rec.mr=mime?new MediaRecorder(rec.stream,{mimeType:mime}):new MediaRecorder(rec.stream);
+  rec.mr.ondataavailable=function(e){ if(e.data&&e.data.size) rec.chunks.push(e.data); };
+  rec.mr.onstop=onRecStop;
+  rec.mr.start();
+  var b=mode==="new"?$("nrb"):$("rb");
+  if(b){ b.textContent="STOP RECORDING"; b.onclick=function(){ stopRec(false); }; }
+  var t=mode==="new"?$("nrt"):$("rt");
+  if(t) t.innerHTML='<span class="recdot"></span> <span id="rs">0</span>S';
+  rec.timer=setInterval(function(){ rec.secs++; var e=$("rs"); if(e) e.textContent=rec.secs; if(rec.secs>=180) stopRec(false); },1000);
+}
+function stopRec(discard){
+  clearInterval(rec.timer);
+  if(rec.mr&&rec.mr.state!=="inactive"){ rec.discard=!!discard; rec.mr.stop(); }
+  else if(rec.stream){ rec.stream.getTracks().forEach(function(t){t.stop();}); }
+}
+async function onRecStop(){
+  if(rec.stream) rec.stream.getTracks().forEach(function(t){t.stop();});
+  if(rec.discard||!rec.chunks.length) return;
+  var base=rec.mime.split(";")[0];
+  var blob=new Blob(rec.chunks,{type:base});
+  if(rec.mode==="new"){ S.newAudio.push({blob:blob,mime:base,url:URL.createObjectURL(blob)}); render(); }
+  else {
+    var path=rec.jobId+"/"+Date.now()+"."+extOf(base);
+    var r=await uploadAudio(rec.jobId,path,blob,base);
+    if(r) flash(r,1); else flash("VOICE NOTE ADDED");
+    await openJob(rec.jobId); render();
+  }
+}
+async function uploadAudio(jobId,path,blob,mime){
+  var u=await sb.storage.from(BUCKET).upload(path,blob,{contentType:mime,upsert:false});
+  if(u.error) return "AUDIO UPLOAD FAILED: "+u.error.message;
+  var r=await sb.from("erp_job_audio").insert({job_id:jobId,path:path});
+  if(r.error) return "AUDIO SAVE FAILED: "+r.error.message;
+  return "";
+}
+function drawNewAudio(){
+  var box=$("nal"); if(!box) return;
+  box.innerHTML=S.newAudio.map(function(a,i){ return '<div class="pl"><audio controls src="'+a.url+'"></audio><button class="btn red sm" onclick="rmNewAudio('+i+')">REMOVE</button></div>'; }).join("");
+}
+function rmNewAudio(i){ S.newAudio.splice(i,1); render(); }
+
+/* ============ NEW JOB ============ */
+function newView(){
+  var h='<div class="card"><h3 style="margin-top:0">NEW JOB CARD</h3>';
+  if(isStaff()){
+    h+='<label>CUSTOMER</label><select id="nc"><option value="">-- SELECT CUSTOMER --</option>'+S.customers.map(function(c){return '<option value="'+esc(c.id)+'">'+esc(c.full_name)+(c.company?" - "+esc(c.company):"")+'</option>';}).join("")+'</select>';
+  }
+  h+='<label>JOB TITLE *</label><input type="text" id="nt" placeholder="EG. WOVEN LABEL 40X15 MM">';
+  h+='<label>DETAILS</label><textarea id="nd" placeholder="COLOUR, DESIGN, SPECIAL INSTRUCTIONS"></textarea>';
+  h+='<div class="row"><div><label>QUANTITY</label><input type="text" id="nq"></div><div><label>SIZE</label><input type="text" id="ns"></div><div><label>MATERIAL</label><input type="text" id="nm"></div></div>';
+  h+='<label>DUE DATE</label><input type="date" id="ndue">';
+  h+='<label>PROCESSES</label><div class="chk">'+S.processes.filter(function(p){return p.active;}).map(function(p){return '<label><input type="checkbox" name="np" value="'+esc(p.name)+'"> '+esc(p.name)+'</label>';}).join("")+'</div>';
+  h+='<label>VOICE NOTES (OPTIONAL)</label><div id="nal"></div><div class="rec"><button class="btn sec sm" id="nrb" onclick="startRec(\'new\')">&#127908; RECORD VOICE NOTE</button><span id="nrt"></span></div>';
+  h+='<div style="margin-top:16px"><button class="btn" id="sv" onclick="saveJob()">CREATE JOB CARD</button></div></div>';
+  return h;
+}
+async function saveJob(){
+  var title=up($("nt").value); if(!title){ flash("ENTER JOB TITLE",1); render(); return; }
+  var cust=isStaff()?$("nc").value:S.user.id;
+  if(!cust){ flash("SELECT CUSTOMER",1); render(); return; }
+  var procs=[].slice.call(document.querySelectorAll('input[name=np]:checked')).map(function(x){return x.value;});
+  var order={}; S.processes.forEach(function(p){order[p.name]=p.sort;}); procs.sort(function(a,b){return order[a]-order[b];});
+  var due=$("ndue").value||null;
+  var row={customer_id:cust,title:title,details:up($("nd").value),quantity:up($("nq").value),size:up($("ns").value),material:up($("nm").value),due_date:due};
+  $("sv").disabled=true;
+  var r=await sb.from("erp_jobs").insert(row).select("id,job_no").single();
+  if(r.error){ flash("COULD NOT CREATE JOB: "+r.error.message,1); render(); return; }
+  var id=r.data.id, warn="";
+  if(procs.length){
+    var sr=await sb.from("erp_job_steps").insert(procs.map(function(p,i){return {job_id:id,process_name:p,seq:i+1};}));
+    if(sr.error) warn+=" PROCESS SAVE FAILED: "+sr.error.message;
+  }
+  for(var i=0;i<S.newAudio.length;i++){
+    var a=S.newAudio[i], e=await uploadAudio(id,id+"/"+Date.now()+"_"+i+"."+extOf(a.mime),a.blob,a.mime);
+    if(e) warn+=" "+e;
+  }
+  S.newAudio=[];
+  if(warn) flash("JOB "+r.data.job_no+" CREATED BUT:"+warn,1); else flash("JOB CARD "+r.data.job_no+" CREATED");
+  S.tab="jobs"; S.filter="OPEN"; await loadJobs(); render();
+}
+
+/* ============ ADMIN: PEOPLE ============ */
+function peopleView(){
+  var h='<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>NAME</th><th>ROLE</th><th>APPROVED</th><th></th></tr>';
+  S.people.forEach(function(p){
+    var self=p.id===S.user.id;
+    h+='<tr><td><b>'+esc(p.full_name)+'</b><div class="muted">'+esc(p.company)+' '+esc(p.phone)+'<br>'+esc(p.email)+'</div></td>';
+    h+='<td><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
+    h+='<td><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
+    h+='<td>'+(self?'':'<button class="btn sm" onclick="savePerson(\''+esc(p.id)+'\')">SAVE</button>')+'</td></tr>';
+  });
+  return h+'</table></div>';
+}
+async function savePerson(id){
+  var r=await sb.from("erp_profiles").update({role:$("r"+id).value,approved:$("a"+id).value==="1"}).eq("id",id);
+  flash(r.error?r.error.message:"SAVED",!!r.error);
+  await loadPeople(); await loadCustomers(); render();
+}
+
+/* ============ ADMIN: PROCESSES ============ */
+function procView(){
+  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST</h3><table><tr><th>ORDER</th><th>NAME</th><th>ACTIVE</th><th></th></tr>';
+  S.processes.forEach(function(p){
+    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button></td></tr>';
+  });
+  h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
+  return h;
+}
+async function saveProc(id){
+  var r=await sb.from("erp_processes").update({sort:parseInt($("po"+id).value,10)||0,active:$("pa"+id).value==="1"}).eq("id",id);
+  flash(r.error?r.error.message:"SAVED",!!r.error); await loadProcesses(); render();
+}
+async function addProc(){
+  var n=up($("pn").value); if(!n) return;
+  var r=await sb.from("erp_processes").insert({name:n,sort:parseInt($("ps").value,10)||100});
+  flash(r.error?r.error.message:"PROCESS ADDED",!!r.error); await loadProcesses(); render();
+}
+
+/* auto refresh job list every 40 sec when visible */
+setInterval(async function(){
+  if(document.hidden||!S.profile||!S.profile.approved||S.tab!=="jobs"||rec.mr&&rec.mr.state==="recording") return;
+  var open=S.openJob; await loadJobs(); if(!open){ var q=$("qbox"); if(!q||document.activeElement!==q) render(); }
+},40000);
+
+boot();
+</script>
+</body>
+</html>
