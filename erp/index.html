@@ -664,8 +664,8 @@ function procView(){
 }
 async function removeProc(id){
   var pr=S.processes.filter(function(x){ return x.id===id; })[0]; if(!pr) return;
-  var c=await sb.from("erp_job_steps").select("id",{count:"exact",head:true}).eq("process_name",pr.name);
-  if(c.count>0){ flash(pr.name+" IS USED IN "+c.count+" JOB STEPS. SET ACTIVE = NO INSTEAD. OLD JOBS KEEP IT.",1); render(); return; }
+  var c=await sb.from("erp_job_steps").select("job_id,job:erp_jobs(job_no)").eq("process_name",pr.name);
+  if(c.data&&c.data.length){ var nos=c.data.map(function(x){return x.job&&x.job.job_no;}).filter(Boolean).join(", "); flash(pr.name+" IS USED IN JOB "+nos+". SET ACTIVE = NO INSTEAD. OLD JOBS KEEP IT.",1); render(); return; }
   if(!confirm("REMOVE PROCESS "+pr.name+"?")) return;
   var r=await sb.from("erp_processes").delete().eq("id",id);
   flash(r.error?r.error.message:"PROCESS REMOVED",!!r.error); await loadProcesses(); render();
