@@ -401,6 +401,10 @@ async function markStep(id,done){
       await openLedger(jj.id,st.process_name,true); return;
     }
   }
+  if(!done){
+    var j0=S.jobs.filter(function(x){return x.id===S.openJob;})[0], s0=j0&&j0.steps.filter(function(x){return x.id===id;})[0];
+    if(s0&&canLedger()&&LEDGERREQ.indexOf(s0.process_name)>=0&&!confirm("UNDO WILL ALSO DELETE THE LEDGER AND PHOTOS OF "+s0.process_name+" (SO BILLING IS NOT DOUBLED). CONTINUE?")) return;
+  }
   var upd={status:done?"DONE":"PENDING"}; if(done) upd.note=note;
   var r=await sb.from("erp_job_steps").update(upd).eq("id",id);
   if(r.error){ flash(r.error.message,1); }
