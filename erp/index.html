@@ -62,6 +62,18 @@ main{max-width:900px;margin:0 auto;padding:14px}
 .chk label{display:flex;align-items:center;gap:6px;margin:0;padding:8px 12px;background:#eef1f6;border-radius:20px;font-size:13px;cursor:pointer}
 .chk input{width:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
+body{overflow-x:hidden}
+@media(max-width:700px){
+.rs,.rs tbody{display:block;width:100%}
+.rs tr:first-child{display:none}
+.rs tr{display:block;border:1px solid #e1e5ec;border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.rs td{display:flex;justify-content:space-between;align-items:center;gap:10px;border:0;padding:5px 0;text-align:right;white-space:normal!important}
+.rs td:not([data-label]){display:block;text-align:left}
+.rs td::before{content:attr(data-label);font-weight:700;color:#6b778a;font-size:11px;text-align:left;flex:none}
+.rs td:empty{display:none}
+.rs td input,.rs td select{max-width:62%}
+main{padding:10px}
+}
 td,th{padding:8px 6px;border-bottom:1px solid #eef0f4;text-align:left;vertical-align:middle}
 .seg{display:inline-flex;background:rgba(255,255,255,.18);border-radius:22px;padding:3px;gap:2px}
 .dsw{border:0;background:transparent;color:#fff;padding:6px 12px;border-radius:16px;font-weight:700;cursor:pointer;font-size:13px}.dsw.on{background:#fff;color:#14213d}.dbadge{background:#fff;color:#14213d;padding:4px 12px;border-radius:14px;font-weight:800;font-size:13px}
@@ -607,14 +619,14 @@ async function addPerson(){
   await loadPeople(); await loadCustomers(); render();
 }
 function peopleView(){
-  var h=(isSuper()?addPersonHtml():"")+'<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table><tr><th>COMPANY</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
+  var h=(isSuper()?addPersonHtml():"")+'<div class="card"><h3 style="margin-top:0">PEOPLE</h3><table class="rs"><tr><th>COMPANY</th><th>ROLE</th><th>DEPARTMENT</th><th>APPROVED</th><th></th></tr>';
   S.people.filter(function(p){ return isSuper()||p.role!=="customer"; }).forEach(function(p){
     var self=p.id===S.user.id;
     if(S.editP===p.id) h+='<tr><td><input type="text" id="ec'+esc(p.id)+'" value="'+esc(p.company||p.full_name)+'" placeholder="COMPANY NAME"><input type="text" id="ep'+esc(p.id)+'" value="'+esc(p.phone)+'" placeholder="MOBILE" style="margin-top:6px"><div class="muted">'+esc(p.email)+'</div><button class="btn sm" onclick="saveEdit(\''+esc(p.id)+'\')">SAVE DETAILS</button> <button class="btn sm" onclick="S.editP=null;render()">CANCEL</button></td>';
     else h+='<tr><td><b>'+esc(p.company||p.full_name||p.email)+'</b><div class="muted">'+esc(p.phone)+'<br>'+esc(p.email)+'</div>'+(isSuper()?'<button class="btn sm" onclick="S.editP=\''+esc(p.id)+'\';render()">EDIT DETAILS</button>':'')+'</td>';
-    h+='<td><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
-    h+='<td><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+deptLabel(r)+'</option>';}).join("")+'</select></td>';
-    h+='<td><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
+    h+='<td data-label="ROLE"><select id="r'+esc(p.id)+'"'+(self?" disabled":"")+'>'+["customer","staff","admin"].map(function(r){return '<option value="'+r+'"'+(p.role===r?" selected":"")+'>'+r.toUpperCase()+'</option>';}).join("")+'</select></td>';
+    h+='<td data-label="DEPARTMENT"><select id="d'+esc(p.id)+'"'+(self?" disabled":"")+'>'+deptChoices(p).map(function(r){return '<option value="'+r+'"'+(p.department===r?" selected":"")+'>'+deptLabel(r)+'</option>';}).join("")+'</select></td>';
+    h+='<td data-label="APPROVED"><select id="a'+esc(p.id)+'"'+(self?" disabled":"")+'><option value="1"'+(p.approved?" selected":"")+'>YES</option><option value="0"'+(!p.approved?" selected":"")+'>NO</option></select></td>';
     h+='<td>'+(self?'':'<button class="btn sm" onclick="savePerson(\''+esc(p.id)+'\')">SAVE</button>')+'</td></tr>';
   });
   return h+'</table></div>';
@@ -792,10 +804,10 @@ function ledgerFiltered(){
 function ledgerTable(){
   var l=ledgerFiltered();
   if(!l.length) return '<div class="card muted">NO LEDGER ENTRIES FOUND.</div>';
-  var h='<div class="card"><div class="muted" style="margin-bottom:6px">SHOWING '+l.length+' ENTRIES</div><table><tr><th>JOB</th><th>PROCESS</th><th>MODEL</th><th>SIDES</th><th>COLOURS</th><th>ROLLS</th><th>BREAKUP</th><th>SAVED</th><th>EDIT / BILLING</th></tr>';
+  var h='<div class="card"><div class="muted" style="margin-bottom:6px">SHOWING '+l.length+' ENTRIES</div><table class="rs"><tr><th>JOB</th><th>PROCESS</th><th>MODEL</th><th>SIDES</th><th>COLOURS</th><th>ROLLS</th><th>BREAKUP</th><th>SAVED</th><th>EDIT / BILLING</th></tr>';
   l.forEach(function(x){
     var jb=x.job||{}, c=jb.customer||{};
-    h+='<tr style="cursor:pointer" onclick="openLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\',false,null,true)"><td><b>'+esc(jb.job_no)+'</b><div class="muted">'+esc(jb.title)+'<br>'+esc(c.company||c.full_name||c.email||"")+'</div></td><td>'+esc(x.process)+'</td><td>'+esc(x.model)+'</td><td>'+esc(x.sides)+'</td><td>'+esc(x.colours==null?"":x.colours)+'</td><td>'+esc(x.rolls==null?"":x.rolls)+'</td><td>'+esc(x.breakup).replace(/\n/g,"<br>")+'</td><td>'+fmt(x.updated_at)+'</td><td style="white-space:nowrap"><button class="btn sm" onclick="event.stopPropagation();editLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\')">EDIT</button> '+billBtn(x.job_id,x.process,x.billed,isAdmin())+'</td></tr>';
+    h+='<tr style="cursor:pointer" onclick="openLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\',false,null,true)"><td><b>'+esc(jb.job_no)+'</b><div class="muted">'+esc(jb.title)+'<br>'+esc(c.company||c.full_name||c.email||"")+'</div></td><td data-label="PROCESS">'+esc(x.process)+'</td><td data-label="MODEL">'+esc(x.model)+'</td><td data-label="SIDES">'+esc(x.sides)+'</td><td data-label="COLOURS">'+esc(x.colours==null?"":x.colours)+'</td><td data-label="ROLLS">'+esc(x.rolls==null?"":x.rolls)+'</td><td data-label="QUANTITIES">'+esc(x.breakup).replace(/\n/g,"<br>")+'</td><td data-label="SAVED">'+fmt(x.updated_at)+'</td><td style="white-space:nowrap"><button class="btn sm" onclick="event.stopPropagation();editLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\')">EDIT</button> '+billBtn(x.job_id,x.process,x.billed,isAdmin())+'</td></tr>';
   });
   return h+'</table></div>';
 }
@@ -811,9 +823,9 @@ function ledgerListView(){
 /* ============ ADMIN: PROCESSES ============ */
 function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
-  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST - '+esc(isSuper()?S.dept:S.profile.department)+'</h3><p class="muted">ORDER NUMBER DECIDES THE SEQUENCE. SMALL NUMBER COMES FIRST (10 DESIGN, 20 PRINTING, 30 CUTTING). KEEP GAPS OF 10 SO YOU CAN INSERT ONE LATER, EG. 25 BETWEEN 20 AND 30. REMOVE WORKS ONLY FOR A PROCESS NOT USED IN ANY JOB. FOR A USED ONE, SET ACTIVE = NO.</p><table><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
+  var h='<div class="card"><h3 style="margin-top:0">PROCESS LIST - '+esc(isSuper()?S.dept:S.profile.department)+'</h3><p class="muted">ORDER NUMBER DECIDES THE SEQUENCE. SMALL NUMBER COMES FIRST (10 DESIGN, 20 PRINTING, 30 CUTTING). KEEP GAPS OF 10 SO YOU CAN INSERT ONE LATER, EG. 25 BETWEEN 20 AND 30. REMOVE WORKS ONLY FOR A PROCESS NOT USED IN ANY JOB. FOR A USED ONE, SET ACTIVE = NO.</p><table class="rs"><tr><th>ORDER</th><th>NAME</th><th>SECTION</th><th>ACTIVE</th><th></th></tr>';
   S.processes.filter(function(p){ return p.department===(isSuper()?S.dept:S.profile.department); }).forEach(function(p){
-    h+='<tr><td><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td><b>'+esc(p.name)+'</b></td><td><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button> <button class="btn red sm" onclick="removeProc('+p.id+')">REMOVE</button></td></tr>';
+    h+='<tr><td data-label="ORDER"><input type="number" id="po'+p.id+'" value="'+p.sort+'" style="width:80px"></td><td data-label="NAME"><b>'+esc(p.name)+'</b></td><td data-label="SECTION"><select id="pd'+p.id+'">'+procDeptOpts(p.department)+'</select></td><td data-label="ACTIVE"><select id="pa'+p.id+'"><option value="1"'+(p.active?" selected":"")+'>YES</option><option value="0"'+(!p.active?" selected":"")+'>NO</option></select></td><td><button class="btn sm" onclick="saveProc('+p.id+')">SAVE</button> <button class="btn red sm" onclick="removeProc('+p.id+')">REMOVE</button></td></tr>';
   });
   h+='</table><div class="row" style="margin-top:12px"><input type="text" id="pn" placeholder="NEW PROCESS NAME"><select id="pdn">'+procDeptOpts(isSuper()?S.dept:S.profile.department)+'</select><input type="number" id="ps" placeholder="ORDER" value="100"><button class="btn" style="flex:none" onclick="addProc()">ADD</button></div></div>';
   return h;
