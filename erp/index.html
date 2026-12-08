@@ -522,7 +522,7 @@ async function pickFiles(input,mode,jobId,kind){
     if(kind==="ledger"){ kind=lkind(S.ledger&&S.ledger.proc||""); if(items.length) await saveLedger(jobId,true); }
     for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j],kind); if(e) err+=" "+e; }
     if(err) flash(err,1); else if(items.length) flash("FILE ADDED");
-    if(kind&&kind.indexOf("ledger")===0) await openLedger(jobId,S.ledger&&S.ledger.proc); else { await openJob(jobId); render(); }
+    if(kind&&kind.indexOf("ledger")===0) await openLedger(jobId,S.ledger&&S.ledger.proc,true); else { await openJob(jobId); render(); }
   }
 }
 async function uploadFile(jobId,it,kind){
@@ -625,15 +625,16 @@ async function savePerson(id){
 }
 
 /* ============ JOB LEDGER (PER PRODUCTION PROCESS) ============ */
+var QTYONLY=["CUTTING","CUT & FOLD"];
 var LMODELS=["SATIN","DOUBLE SIDE SATIN","SINGLE SIDE WOVEN EDGE","DOUBLE SIDE WOVEN EDGE","TAFFETA","COTTON TAPE","ELASTIC"];
 function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
 function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||isSuper())); }
 function prodFinished(j){ var ps=deptSteps(j,"PRODUCTION"); return j.status==="DONE"||j.status==="DELIVERED"||(ps.length>0&&!ps.some(function(x){return x.status==="PENDING";})); }
 function lkind(proc){ return "ledger:"+proc; }
-async function openLedger(id,proc){
+async function openLedger(id,proc,keep){
   var j=S.jobs.filter(function(x){return x.id===id;})[0];
   if(!proc){ var ps=j?deptSteps(j,"PRODUCTION"):[]; proc=ps.length?ps[0].process_name:""; }
-  S.openJob=null; stopRec(true); S.ledgerJob=id; S.tab="ledger"; S.ledger=null; S.fileUrls={}; flash(""); render();
+  S.openJob=null; stopRec(true); S.ledgerJob=id; S.tab="ledger"; S.ledger=null; S.fileUrls={}; if(!keep) flash(""); render();
   var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).eq("process",proc).maybeSingle();
   var fr=await sb.from("erp_job_files").select("*").eq("job_id",id).eq("kind",lkind(proc)).order("id"), fo=[];
   for(var q=0;q<(fr.data||[]).length;q++){
@@ -656,9 +657,12 @@ function ledgerPage(){
 function ledgerHtml(j){
   if(!S.ledger||S.ledger.id!==j.id) return '<div class="muted">LOADING...</div>';
   var L=S.ledger.row||{}, h="", ms=LMODELS.slice(); if(L.model&&ms.indexOf(L.model)<0) ms.push(L.model);
+  var qo=QTYONLY.indexOf(S.ledger.proc)>=0;
+  if(!qo){
   h+='<div class="row"><div><label>LABEL MODEL / MATERIAL</label><select id="lgm"><option value="">-- SELECT --</option>'+ms.map(function(x){return '<option value="'+esc(x)+'"'+(L.model===x?" selected":"")+'>'+esc(x)+'</option>';}).join("")+'</select></div><div><label>PRINTED SIDES</label><select id="lgs">'+["","FRONT ONLY","FRONT + BACK"].map(function(x){return '<option value="'+x+'"'+((L.sides||"")===x?" selected":"")+'>'+(x||"-- SELECT --")+'</option>';}).join("")+'</select></div></div>';
   h+='<div class="row"><div><label>COLOURS PRINTED</label><input type="number" id="lgc" min="0" value="'+esc(L.colours==null?"":L.colours)+'"></div><div><label>TOTAL ROLLS</label><input type="number" id="lgr" min="0" value="'+esc(L.rolls==null?"":L.rolls)+'"></div></div>';
-  h+='<label>BREAKUP QUANTITIES</label><textarea id="lgb" placeholder="EG. ROLL 1 - 1000 / ROLL 2 - 1500">'+esc(L.breakup||"")+'</textarea>';
+  }
+  h+='<label>'+(qo?'QUANTITIES (SIZE WISE)':'BREAKUP QUANTITIES')+'</label><textarea id="lgb" placeholder="'+(qo?'EG. 40X15 MM - 5000 / 50X20 MM - 3000':'EG. ROLL 1 - 1000 / ROLL 2 - 1500')+'">'+esc(L.breakup||"")+'</textarea>';
   h+='<label>NOTES</label><input type="text" id="lgn" value="'+esc(L.notes||"")+'">';
   h+='<label>PHOTOS OF FINISHED LABELS / STICKERS</label>';
   var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list:[];
@@ -668,10 +672,10 @@ function ledgerHtml(j){
   return h;
 }
 async function saveLedger(jobId,quiet){
-  if(!$("lgm")||!S.ledger) return;
+  if(!$("lgb")||!S.ledger) return;
   var n=function(id){ var v=$(id).value; return v===""?null:parseInt(v,10); };
   var proc=S.ledger.proc;
-  var row={job_id:jobId,process:proc,model:$("lgm").value,sides:$("lgs").value,colours:n("lgc"),rolls:n("lgr"),breakup:up($("lgb").value),notes:up($("lgn").value),updated_by:S.user.id,updated_at:new Date().toISOString()};
+  var row={job_id:jobId,process:proc,model:$("lgm")?$("lgm").value:"",sides:$("lgs")?$("lgs").value:"",colours:$("lgc")?n("lgc"):null,rolls:$("lgr")?n("lgr"):null,breakup:up($("lgb").value),notes:up($("lgn").value),updated_by:S.user.id,updated_at:new Date().toISOString()};
   var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id,process"});
   if(r.error){ flash(r.error.message,1); render(); return; }
   S.ledger={id:jobId,proc:proc,row:row};
