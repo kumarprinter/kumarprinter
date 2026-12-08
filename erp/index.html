@@ -640,7 +640,7 @@ var QTYONLY=["CUTTING","CUT & FOLD"];
 var LEDGERREQ=["PRINTING","CUTTING","CUT & FOLD"];
 var LMODELS=["SATIN","DOUBLE SIDE SATIN","SINGLE SIDE WOVEN EDGE","DOUBLE SIDE WOVEN EDGE","TAFFETA","COTTON TAPE","ELASTIC"];
 function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
-function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||isSuper())); }
+function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
 function prodFinished(j){ var ps=deptSteps(j,"PRODUCTION"); return j.status==="DONE"||j.status==="DELIVERED"||(ps.length>0&&!ps.some(function(x){return x.status==="PENDING";})); }
 function lkind(proc){ return "ledger:"+proc; }
 async function openLedger(id,proc,keep,draft,ro){
@@ -774,9 +774,9 @@ async function saveLedger(jobId){
   S.pendingDone=null; S.ledgerUnlocked=null; flash(msg); render();
 }
 async function loadLedgerList(){
-  var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email))").order("updated_at",{ascending:false}).limit(300);
+  var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email),steps:erp_job_steps(process_name,status))").order("updated_at",{ascending:false}).limit(300);
   if(r.error){ flash("COULD NOT LOAD LEDGER: "+r.error.message,1); return; }
-  S.ledgerList=r.data||[];
+  S.ledgerList=(r.data||[]).filter(function(x){ var st=((x.job&&x.job.steps)||[]).filter(function(t){return t.process_name===x.process;})[0]; return st&&st.status==="DONE"; });
 }
 function ledgerListView(){
   var l=S.ledgerList||[];
