@@ -196,6 +196,7 @@ function render(){
   }
   var tabs=[["jobs","JOBS"],["new","+ NEW JOB"]];
   if(isAdmin()){ tabs.push(["people","PEOPLE"]); tabs.push(["proc","PROCESSES"]); }
+  if(canLedgerList()) tabs.push(["ledgers","LEDGER"]);
   var h=head()+'<nav>'+tabs.map(function(t){return '<button class="'+(S.tab===t[0]?"on":"")+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>';}).join("")+'</nav><main>';
   if(S.msg) h+='<div class="ok">'+esc(S.msg)+'</div>';
   if(S.err) h+='<div class="err">'+esc(S.err)+'</div>';
@@ -205,6 +206,7 @@ function render(){
   else if(S.tab==="people") h+=peopleView();
   else if(S.tab==="proc") h+=procView();
   else if(S.tab==="ledger") h+=ledgerPage();
+  else if(S.tab==="ledgers") h+=ledgerListView();
   h+='</main>';
   a.innerHTML=h;
   if(S.tab==="new"){ drawNewAudio(); drawNewFiles(); }
@@ -223,7 +225,7 @@ function deptSwitch(){
   }).join("")+'</span>';
 }
 function setDept(d){ S.dept=d; S.tab="jobs"; flash(""); render(); }
-function setTab(t){ S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); }
+function setTab(t){ S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); if(t==="ledgers") loadLedgerList().then(render); }
 
 function authView(){
   var m="login", h='<header><b>JOB TRACKER</b></header><main><div class="card center">';
@@ -339,8 +341,6 @@ async function openJob(id){
     if(fu.data) fo.push({id:f.id,url:fu.data.signedUrl,name:f.name,mime:f.mime,at:f.created_at,kind:f.kind});
   }
   S.fileUrls={id:id,list:fo};
-  S.ledger=null;
-  if(canLedger()){ var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).maybeSingle(); S.ledger={id:id,row:lr.data||{}}; }
   renderModalOnly();
 }
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&S.openJob) closeJob(); });
@@ -372,12 +372,12 @@ function jobModal(){
     if(avail.length){ h+='<div class="row" style="margin-top:8px"><select id="addp">'+avail.map(function(p){return '<option>'+esc(p.name)+'</option>';}).join("")+'</select><button class="btn sec sm" style="flex:none" onclick="addStep('+j.id+')">+ ADD PROCESS</button></div>'; }
   }
   h+='<h4 style="margin:16px 0 4px">PHOTOS / PDF</h4>';
-  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list.filter(function(f){return f.kind!=="ledger";}):null;
+  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list.filter(function(f){return String(f.kind).indexOf("ledger")!==0;}):null;
   if(fl===null) h+='<div class="muted">LOADING...</div>';
   else if(!fl.length) h+='<div class="muted">NO PHOTOS OR PDF.</div>';
   else { h+='<div class="chips">'; fl.forEach(function(f){ h+=f.mime.indexOf("image/")===0?'<a href="'+esc(f.url)+'" target="_blank" rel="noopener"><img src="'+esc(f.url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px"></a>':'<a class="btn sec sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">&#128196; '+esc(f.name||"PDF")+'</a>'; }); h+='</div>'; }
   h+=fileButtons("d",j.id);
-  if(canLedger()&&prodFinished(j)) h+='<div style="margin-top:14px"><button class="btn sm" onclick="openLedger('+j.id+')">OPEN JOB LEDGER (FOR BILLING)</button></div>';
+  if(canLedger()&&deptSteps(j,"PRODUCTION").some(function(x){return x.status==="DONE";})) h+='<div style="margin-top:14px"><button class="btn sm" onclick="openLedger('+j.id+')">OPEN JOB LEDGER (FOR BILLING)</button></div>';
   h+='<h4 style="margin:16px 0 4px">VOICE NOTES</h4>';
   var al=(S.audioUrls&&S.audioUrls.id===j.id)?S.audioUrls.list:null;
   if(al===null) h+='<div class="muted">LOADING...</div>';
@@ -397,7 +397,7 @@ async function markStep(id,done){
   var r=await sb.from("erp_job_steps").update(upd).eq("id",id);
   if(r.error){ flash(r.error.message,1); }
   await loadJobs(); render(); renderModalOnly();
-  if(done&&canLedger()){ var jj=S.jobs.filter(function(x){return x.id===S.openJob;})[0]; if(jj&&prodFinished(jj)) await openLedger(jj.id); }
+  if(done&&canLedger()){ var jj=S.jobs.filter(function(x){return x.id===S.openJob;})[0], st=jj&&jj.steps.filter(function(x){return x.id===id;})[0]; if(st&&deptOf(st.process_name)==="PRODUCTION") await openLedger(jj.id,st.process_name); }
 }
 async function delStep(id){ if(!confirm("REMOVE THIS PROCESS STEP?")) return; await sb.from("erp_job_steps").delete().eq("id",id); await loadJobs(); render(); }
 async function addStep(jobId){
@@ -519,10 +519,10 @@ async function pickFiles(input,mode,jobId,kind){
     render();
   } else {
     var err="";
-    if(kind==="ledger"&&items.length) await saveLedger(jobId,true);
+    if(kind==="ledger"){ kind=lkind(S.ledger&&S.ledger.proc||""); if(items.length) await saveLedger(jobId,true); }
     for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j],kind); if(e) err+=" "+e; }
     if(err) flash(err,1); else if(items.length) flash("FILE ADDED");
-    if(kind==="ledger") await openLedger(jobId); else { await openJob(jobId); render(); }
+    if(kind&&kind.indexOf("ledger")===0) await openLedger(jobId,S.ledger&&S.ledger.proc); else { await openJob(jobId); render(); }
   }
 }
 async function uploadFile(jobId,it,kind){
@@ -624,49 +624,76 @@ async function savePerson(id){
   await loadPeople(); await loadCustomers(); render();
 }
 
-/* ============ LEDGER + CUSTOMER MESSAGES ============ */
+/* ============ JOB LEDGER (PER PRODUCTION PROCESS) ============ */
+var LMODELS=["SATIN","DOUBLE SIDE SATIN","SINGLE SIDE WOVEN EDGE","DOUBLE SIDE WOVEN EDGE","TAFFETA","COTTON TAPE","ELASTIC"];
+function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
+function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||isSuper())); }
 function prodFinished(j){ var ps=deptSteps(j,"PRODUCTION"); return j.status==="DONE"||j.status==="DELIVERED"||(ps.length>0&&!ps.some(function(x){return x.status==="PENDING";})); }
-async function openLedger(id){
+function lkind(proc){ return "ledger:"+proc; }
+async function openLedger(id,proc){
+  var j=S.jobs.filter(function(x){return x.id===id;})[0];
+  if(!proc){ var ps=j?deptSteps(j,"PRODUCTION"):[]; proc=ps.length?ps[0].process_name:""; }
   S.openJob=null; stopRec(true); S.ledgerJob=id; S.tab="ledger"; S.ledger=null; S.fileUrls={}; flash(""); render();
-  var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).maybeSingle();
-  var fr=await sb.from("erp_job_files").select("*").eq("job_id",id).eq("kind","ledger").order("id"), fo=[];
+  var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).eq("process",proc).maybeSingle();
+  var fr=await sb.from("erp_job_files").select("*").eq("job_id",id).eq("kind",lkind(proc)).order("id"), fo=[];
   for(var q=0;q<(fr.data||[]).length;q++){
     var f=fr.data[q], fu=await sb.storage.from(FBUCKET).createSignedUrl(f.path,3600);
     if(fu.data) fo.push({id:f.id,url:fu.data.signedUrl,name:f.name,mime:f.mime,at:f.created_at,kind:f.kind});
   }
-  S.fileUrls={id:id,list:fo}; S.ledger={id:id,row:lr.data||{}}; render();
+  S.fileUrls={id:id,list:fo}; S.ledger={id:id,proc:proc,row:lr.data||{}}; render();
 }
+function ledgerFilled(){ return ["lgm","lgs","lgc","lgr","lgb","lgn"].some(function(i){ var e=$(i); return e&&e.value; }); }
+async function switchLedger(id,proc){ if(ledgerFilled()) await saveLedger(id,true); await openLedger(id,proc); }
 function ledgerPage(){
-  var j=S.jobs.filter(function(x){return x.id===S.ledgerJob;})[0]; if(!j||!canLedger()) return '<div class="card muted">NO LEDGER.</div>';
-  var c=j.customer||{};
-  return '<div class="card"><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div><div class="muted">'+esc(c.company||c.full_name||c.email||"")+'</div><h3 style="margin:14px 0 0">JOB LEDGER (FOR BILLING)</h3>'+ledgerHtml(j)+'<div style="margin-top:16px"><button class="btn sec" onclick="setTab(\'jobs\')">BACK TO JOBS</button></div></div>';
+  var j=S.jobs.filter(function(x){return x.id===S.ledgerJob;})[0]; if(!j||!canLedger()&&!canLedgerList()) return '<div class="card muted">NO LEDGER.</div>';
+  var c=j.customer||{}, cur=S.ledger&&S.ledger.proc||"";
+  var names=deptSteps(j,"PRODUCTION").map(function(x){return x.process_name;}); if(cur&&names.indexOf(cur)<0) names.push(cur);
+  var h='<div class="card"><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div><div class="muted">'+esc(c.company||c.full_name||c.email||"")+'</div><h3 style="margin:14px 0 0">JOB LEDGER (FOR BILLING)</h3>';
+  h+='<label>PROCESS</label><select onchange="switchLedger('+j.id+',this.value)">'+names.map(function(n){return '<option value="'+esc(n)+'"'+(n===cur?" selected":"")+'>'+esc(n)+'</option>';}).join("")+'</select>';
+  h+=ledgerHtml(j)+'<div style="margin-top:16px"><button class="btn sec" onclick="setTab(\'jobs\')">BACK TO JOBS</button>'+(canLedgerList()?' <button class="btn sec" onclick="setTab(\'ledgers\')">LEDGER LIST</button>':'')+'</div></div>';
+  return h;
 }
-function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
 function ledgerHtml(j){
-  if(!canLedger()) return "";
-  var h="";
-  if(!S.ledger||S.ledger.id!==j.id) return h+'<div class="muted">LOADING...</div>';
-  var L=S.ledger.row||{};
-  h+='<div class="row"><div><label>LABEL MODEL / MATERIAL</label><input type="text" id="lgm" placeholder="EG. SATIN TAFFETA" value="'+esc(L.model||"")+'"></div><div><label>PRINTED SIDES</label><select id="lgs">'+["","FRONT ONLY","FRONT + BACK"].map(function(x){return '<option value="'+x+'"'+((L.sides||"")===x?" selected":"")+'>'+(x||"-- SELECT --")+'</option>';}).join("")+'</select></div></div>';
+  if(!S.ledger||S.ledger.id!==j.id) return '<div class="muted">LOADING...</div>';
+  var L=S.ledger.row||{}, h="", ms=LMODELS.slice(); if(L.model&&ms.indexOf(L.model)<0) ms.push(L.model);
+  h+='<div class="row"><div><label>LABEL MODEL / MATERIAL</label><select id="lgm"><option value="">-- SELECT --</option>'+ms.map(function(x){return '<option value="'+esc(x)+'"'+(L.model===x?" selected":"")+'>'+esc(x)+'</option>';}).join("")+'</select></div><div><label>PRINTED SIDES</label><select id="lgs">'+["","FRONT ONLY","FRONT + BACK"].map(function(x){return '<option value="'+x+'"'+((L.sides||"")===x?" selected":"")+'>'+(x||"-- SELECT --")+'</option>';}).join("")+'</select></div></div>';
   h+='<div class="row"><div><label>COLOURS PRINTED</label><input type="number" id="lgc" min="0" value="'+esc(L.colours==null?"":L.colours)+'"></div><div><label>TOTAL ROLLS</label><input type="number" id="lgr" min="0" value="'+esc(L.rolls==null?"":L.rolls)+'"></div></div>';
   h+='<label>BREAKUP QUANTITIES</label><textarea id="lgb" placeholder="EG. ROLL 1 - 1000 / ROLL 2 - 1500">'+esc(L.breakup||"")+'</textarea>';
   h+='<label>NOTES</label><input type="text" id="lgn" value="'+esc(L.notes||"")+'">';
   h+='<label>PHOTOS OF FINISHED LABELS / STICKERS</label>';
-  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list.filter(function(f){return f.kind==="ledger";}):[];
+  var fl=(S.fileUrls&&S.fileUrls.id===j.id)?S.fileUrls.list:[];
   if(fl.length){ h+='<div class="chips">'; fl.forEach(function(f){ h+=f.mime.indexOf("image/")===0?'<a href="'+esc(f.url)+'" target="_blank" rel="noopener"><img src="'+esc(f.url)+'" style="width:96px;height:96px;object-fit:cover;border-radius:8px"></a>':'<a class="btn sec sm" href="'+esc(f.url)+'" target="_blank" rel="noopener">&#128196; '+esc(f.name||"PDF")+'</a>'; }); h+='</div>'; }
   h+=fileButtons("l",j.id);
   h+='<div style="margin-top:10px"><button class="btn sm" onclick="saveLedger('+j.id+')">SAVE LEDGER</button>'+(L.updated_at?' <span class="muted">SAVED '+fmt(L.updated_at)+'</span>':'')+'</div>';
   return h;
 }
 async function saveLedger(jobId,quiet){
-  if(!$("lgm")) return;
+  if(!$("lgm")||!S.ledger) return;
   var n=function(id){ var v=$(id).value; return v===""?null:parseInt(v,10); };
-  var row={job_id:jobId,model:up($("lgm").value),sides:$("lgs").value,colours:n("lgc"),rolls:n("lgr"),breakup:up($("lgb").value),notes:up($("lgn").value),updated_by:S.user.id,updated_at:new Date().toISOString()};
-  var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id"});
+  var proc=S.ledger.proc;
+  var row={job_id:jobId,process:proc,model:$("lgm").value,sides:$("lgs").value,colours:n("lgc"),rolls:n("lgr"),breakup:up($("lgb").value),notes:up($("lgn").value),updated_by:S.user.id,updated_at:new Date().toISOString()};
+  var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id,process"});
   if(r.error){ flash(r.error.message,1); render(); return; }
-  S.ledger={id:jobId,row:row};
-  if(!quiet){ flash("LEDGER SAVED"); render(); }
+  S.ledger={id:jobId,proc:proc,row:row};
+  if(!quiet){ flash("LEDGER SAVED FOR "+proc); render(); }
 }
+async function loadLedgerList(){
+  var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email))").order("updated_at",{ascending:false}).limit(300);
+  if(r.error){ flash("COULD NOT LOAD LEDGER: "+r.error.message,1); return; }
+  S.ledgerList=r.data||[];
+}
+function ledgerListView(){
+  var l=S.ledgerList||[];
+  var h='<div class="card"><h3 style="margin-top:0">JOB LEDGER</h3><p class="muted">FINISHED JOB DETAILS FOR BILLING, ONE LINE PER JOB AND PROCESS. CLICK OPEN TO EDIT.</p>';
+  if(!l.length) return h+'<div class="muted">NO LEDGER ENTRIES YET.</div></div>';
+  h+='<table><tr><th>JOB</th><th>PROCESS</th><th>MODEL</th><th>SIDES</th><th>COLOURS</th><th>ROLLS</th><th>BREAKUP</th><th>SAVED</th><th></th></tr>';
+  l.forEach(function(x){
+    var jb=x.job||{}, c=jb.customer||{};
+    h+='<tr><td><b>'+esc(jb.job_no)+'</b><div class="muted">'+esc(jb.title)+'<br>'+esc(c.company||c.full_name||c.email||"")+'</div></td><td>'+esc(x.process)+'</td><td>'+esc(x.model)+'</td><td>'+esc(x.sides)+'</td><td>'+esc(x.colours==null?"":x.colours)+'</td><td>'+esc(x.rolls==null?"":x.rolls)+'</td><td>'+esc(x.breakup).replace(/\n/g,"<br>")+'</td><td>'+fmt(x.updated_at)+'</td><td><button class="btn sm" onclick="openLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\')">OPEN</button></td></tr>';
+  });
+  return h+'</table></div>';
+}
+
 /* ============ ADMIN: PROCESSES ============ */
 function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
