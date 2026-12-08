@@ -776,19 +776,16 @@ async function saveLedger(jobId){
   S.pendingDone=null; S.ledgerUnlocked=null; flash(msg); render();
 }
 async function loadLedgerList(){
-  var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email),steps:erp_job_steps(process_name,status))").order("updated_at",{ascending:false}).limit(300);
+  var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer_id,customer:erp_profiles!customer_id(full_name,company,email),steps:erp_job_steps(process_name,status))").order("updated_at",{ascending:false}).limit(300);
   if(r.error){ flash("COULD NOT LOAD LEDGER: "+r.error.message,1); return; }
   S.ledgerList=(r.data||[]).filter(function(x){ var st=((x.job&&x.job.steps)||[]).filter(function(t){return t.process_name===x.process;})[0]; return st&&st.status==="DONE"; });
 }
-var LF={st:"UNBILLED",proc:"",q:"",from:"",to:""};
+var LF={st:"UNBILLED",cust:""};
 function ledgerFiltered(){
-  var q=LF.q.toUpperCase(), f=LF.from?new Date(LF.from+"T00:00:00"):null, t=LF.to?new Date(LF.to+"T23:59:59"):null;
   return (S.ledgerList||[]).filter(function(x){
     if(LF.st==="UNBILLED"&&x.billed) return false;
     if(LF.st==="BILLED"&&!x.billed) return false;
-    if(LF.proc&&x.process!==LF.proc) return false;
-    var d=new Date(x.updated_at); if(f&&d<f) return false; if(t&&d>t) return false;
-    if(q){ var jb=x.job||{}, c=jb.customer||{}; var tx=(jb.job_no+" "+jb.title+" "+(c.company||"")+" "+(c.full_name||"")+" "+(c.email||"")+" "+x.model+" "+x.breakup).toUpperCase(); if(tx.indexOf(q)<0) return false; }
+    if(LF.cust&&!(x.job&&x.job.customer_id===LF.cust)) return false;
     return true;
   });
 }
@@ -803,13 +800,11 @@ function ledgerTable(){
   return h+'</table></div>';
 }
 function ledgerListView(){
-  var procs=[]; (S.ledgerList||[]).forEach(function(x){ if(procs.indexOf(x.process)<0) procs.push(x.process); });
   var sel=function(v,t){ return '<option value="'+v+'"'+(LF.st===v?" selected":"")+'>'+t+'</option>'; };
   var h='<div class="card"><h3 style="margin-top:0">JOB LEDGER</h3><div class="row">';
   h+='<div><label>BILLING</label><select onchange="LF.st=this.value;render()">'+sel("UNBILLED","UNBILLED (TO BILL)")+sel("BILLED","BILLED")+sel("ALL","ALL")+'</select></div>';
-  h+='<div><label>PROCESS</label><select onchange="LF.proc=this.value;render()"><option value="">ALL</option>'+procs.map(function(n){return '<option value="'+esc(n)+'"'+(LF.proc===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")+'</select></div>';
-  h+='<div><label>SAVED FROM</label><input type="date" value="'+esc(LF.from)+'" onchange="LF.from=this.value;render()"></div><div><label>SAVED TO</label><input type="date" value="'+esc(LF.to)+'" onchange="LF.to=this.value;render()"></div></div>';
-  h+='<div class="row" style="margin-top:8px"><input type="text" id="lfq" placeholder="SEARCH JOB NO / TITLE / CUSTOMER / MODEL" value="'+esc(LF.q)+'" oninput="LF.q=this.value;$(\'llt\').innerHTML=ledgerTable()"><button class="btn sec" style="flex:none" onclick="LF={st:\'UNBILLED\',proc:\'\',q:\'\',from:\'\',to:\'\'};render()">CLEAR</button></div></div>';
+  h+='<div><label>CUSTOMER</label><select onchange="LF.cust=this.value;render()"><option value="">-- ALL CUSTOMERS --</option>'+(S.customers||[]).map(function(c){return '<option value="'+esc(c.id)+'"'+(LF.cust===c.id?" selected":"")+'>'+cLabel(c)+'</option>';}).join("")+'</select></div>';
+  h+='<button class="btn sec" style="flex:none;align-self:flex-end" onclick="LF={st:\'UNBILLED\',cust:\'\'};render()">CLEAR</button></div></div>';
   return h+'<div id="llt">'+ledgerTable()+'</div>';
 }
 
