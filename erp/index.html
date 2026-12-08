@@ -225,7 +225,7 @@ function deptSwitch(){
   }).join("")+'</span>';
 }
 function setDept(d){ S.dept=d; S.tab="jobs"; flash(""); render(); }
-function setTab(t){ S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); if(t==="ledgers") loadLedgerList().then(render); }
+function setTab(t){ S.ledgerUnlocked=null; S.tab=t; flash(""); render(); if(t==="jobs") loadJobs().then(render); if(t==="ledgers") loadLedgerList().then(render); }
 
 function authView(){
   var m="login", h='<header><b>JOB TRACKER</b></header><main><div class="card center">';
@@ -530,7 +530,7 @@ async function pickFiles(input,mode,jobId,kind){
     render();
   } else {
     var err="";
-    var draft=null; if(kind==="ledger"){ kind=lkind(S.ledger&&S.ledger.proc||""); draft=Object.assign({},S.ledger&&S.ledger.row,gatherLedger()); }
+    var draft=null; if(kind==="ledger"){ if(!await ensureUnlocked(jobId,S.ledger&&S.ledger.proc||"")){ flash("PASSWORD NOT CONFIRMED. PHOTO NOT ADDED.",1); render(); return; } kind=lkind(S.ledger&&S.ledger.proc||""); draft=Object.assign({},S.ledger&&S.ledger.row,gatherLedger()); }
     for(var j=0;j<items.length;j++){ var e=await uploadFile(jobId,items[j],kind); if(e) err+=" "+e; }
     if(err) flash(err,1); else if(items.length) flash("FILE ADDED");
     if(kind&&kind.indexOf("ledger")===0) await openLedger(jobId,S.ledger&&S.ledger.proc,true,draft); else { await openJob(jobId); render(); }
@@ -656,13 +656,44 @@ async function openLedger(id,proc,keep,draft,ro){
   S.fileUrls={id:id,list:fo}; S.ledger={id:id,proc:proc,row:draft||lr.data||{}}; render();
 }
 function stDone(j,n){ var st=j.steps.filter(function(x){return x.process_name===n;})[0]; return !!(st&&st.status==="DONE"); }
+function askPassword(title){
+  return new Promise(function(res){
+    var d=document.createElement("div"); d.className="modal"; d.style.zIndex=40;
+    d.innerHTML='<div class="box" style="max-width:380px"><h3 style="margin-top:0">ENTER YOUR PASSWORD</h3><p class="muted">'+esc(title)+'</p><input type="password" id="pwq" autocomplete="current-password" placeholder="YOUR LOGIN PASSWORD"><div id="pwe" class="err" style="display:none;margin-top:8px"></div><div class="row" style="margin-top:12px"><button class="btn" id="pwok">CONFIRM</button><button class="btn sec" id="pwno">CANCEL</button></div></div>';
+    document.body.appendChild(d);
+    var inp=d.querySelector("#pwq"), ok=d.querySelector("#pwok"), no=d.querySelector("#pwno"), er=d.querySelector("#pwe");
+    function done(v){ document.removeEventListener("keydown",kd,true); d.remove(); res(v); }
+    function kd(e){ if(e.key==="Escape"){ e.stopPropagation(); done(false); } else if(e.key==="Enter"){ e.preventDefault(); ok.click(); } }
+    document.addEventListener("keydown",kd,true);
+    no.onclick=function(){ done(false); };
+    ok.onclick=async function(){
+      if(!inp.value) return;
+      ok.disabled=true;
+      var c=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+      var r=await c.auth.signInWithPassword({email:S.user.email,password:inp.value});
+      if(r.error||!r.data||!r.data.user||r.data.user.id!==S.user.id){ er.textContent="WRONG PASSWORD"; er.style.display="block"; ok.disabled=false; inp.value=""; inp.focus(); return; }
+      try{ await c.auth.signOut({scope:"local"}); }catch(e){}
+      done(true);
+    };
+    inp.focus();
+  });
+}
+async function ensureUnlocked(jobId,proc){
+  var existing=S.ledger&&S.ledger.row&&S.ledger.row.updated_at;
+  if(!existing) return true;
+  var key=jobId+"|"+proc;
+  if(S.ledgerUnlocked===key) return true;
+  var ok=await askPassword("EDITING A SAVED LEDGER NEEDS YOUR LOGIN PASSWORD.");
+  if(ok) S.ledgerUnlocked=key;
+  return ok;
+}
 function billBtn(jobId,proc,billed,canClick){
   var t=billed?"BILLED":"UNBILLED", cls="btn sm "+(billed?"green":"red");
   return canClick?'<button class="'+cls+'" onclick="event.stopPropagation();toggleBilled('+jobId+',\''+String(proc).replace(/'/g,"\\'")+'\','+(billed?1:0)+')">'+t+'</button>':'<span class="'+cls.replace("btn ","badge ")+'" style="cursor:default;color:#fff;background:'+(billed?'#1b8a3c':'#c62828')+'">'+t+'</span>';
 }
 async function toggleBilled(jobId,proc,billed){
   if(!isAdmin()) return;
-  if(billed&&!confirm("CHANGE BACK TO UNBILLED?")) return;
+  if(billed){ if(!confirm("CHANGE BACK TO UNBILLED?")) return; if(!await askPassword("SETTING A LEDGER BACK TO UNBILLED NEEDS YOUR LOGIN PASSWORD.")) return; }
   var u=billed?{billed:false,billed_at:null,billed_by:null}:{billed:true,billed_at:new Date().toISOString(),billed_by:S.user.id};
   var r=await sb.from("erp_job_ledger").update(u).eq("job_id",jobId).eq("process",proc);
   flash(r.error?r.error.message:(billed?"MARKED UNBILLED":"MARKED BILLED"),!!r.error);
@@ -672,7 +703,7 @@ async function toggleBilled(jobId,proc,billed){
 function editLedger(jobId,proc){
   var x=(S.ledgerList||[]).filter(function(e){return e.job_id===jobId&&e.process===proc;})[0];
   if(x&&x.billed){ flash("THIS LEDGER IS BILLED AND LOCKED. SET UNBILLED FIRST TO EDIT.",1); render(); return; }
-  openLedger(jobId,proc);
+  askPassword("EDITING A SAVED LEDGER NEEDS YOUR LOGIN PASSWORD.").then(function(ok){ if(ok){ S.ledgerUnlocked=jobId+"|"+proc; openLedger(jobId,proc); } });
 }
 function ledgerRO(j,c){
   var L=S.ledger&&S.ledger.row||{}, proc=S.ledger&&S.ledger.proc||"", qo=QTYONLY.indexOf(proc)>=0;
@@ -727,6 +758,7 @@ async function saveLedger(jobId){
   var proc=S.ledger.proc, fl=(S.fileUrls&&S.fileUrls.id===jobId)?S.fileUrls.list:[];
   if(!proc){ flash("NO FINISHED PROCESS TO SAVE A LEDGER FOR",1); render(); return; }
   if(!fl.length){ S.ledger.row=Object.assign({},S.ledger.row,gatherLedger()); flash("TAKE OR UPLOAD AT LEAST ONE PHOTO. THE LEDGER IS NOT SAVED WITHOUT A PHOTO.",1); render(); return; }
+  if(!await ensureUnlocked(jobId,proc)){ S.ledger.row=Object.assign({},S.ledger.row,gatherLedger()); flash("PASSWORD NOT CONFIRMED. LEDGER NOT SAVED.",1); render(); return; }
   var row=Object.assign({job_id:jobId,process:proc,updated_by:S.user.id,updated_at:new Date().toISOString()},gatherLedger());
   var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id,process"});
   if(r.error){ S.ledger.row=Object.assign({},S.ledger.row,gatherLedger()); flash(r.error.message.indexOf("row-level security")>=0?"THIS PROCESS IS NOT DONE YET. MARK IT DONE FIRST.":r.error.message,1); render(); return; }
@@ -739,7 +771,7 @@ async function saveLedger(jobId){
     msg+=". "+proc+" MARKED DONE";
     await loadJobs();
   }
-  S.pendingDone=null; flash(msg); render();
+  S.pendingDone=null; S.ledgerUnlocked=null; flash(msg); render();
 }
 async function loadLedgerList(){
   var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email))").order("updated_at",{ascending:false}).limit(300);
