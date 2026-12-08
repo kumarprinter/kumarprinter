@@ -393,11 +393,18 @@ function jobModal(){
 async function markStep(id,done){
   var note="";
   if(done){ var el=$("n"+id); note=el?up(el.value):""; }
+  if(done&&canLedger()){
+    var jj=S.jobs.filter(function(x){return x.id===S.openJob;})[0], st=jj&&jj.steps.filter(function(x){return x.id===id;})[0];
+    if(st&&LEDGERREQ.indexOf(st.process_name)>=0){
+      S.pendingDone={stepId:id,jobId:jj.id,proc:st.process_name,note:note};
+      flash("FILL THE LEDGER AND PRESS SAVE LEDGER. "+st.process_name+" IS MARKED DONE ONLY AFTER THE LEDGER IS SAVED.");
+      await openLedger(jj.id,st.process_name,true); return;
+    }
+  }
   var upd={status:done?"DONE":"PENDING"}; if(done) upd.note=note;
   var r=await sb.from("erp_job_steps").update(upd).eq("id",id);
   if(r.error){ flash(r.error.message,1); }
   await loadJobs(); render(); renderModalOnly();
-  if(done&&canLedger()){ var jj=S.jobs.filter(function(x){return x.id===S.openJob;})[0], st=jj&&jj.steps.filter(function(x){return x.id===id;})[0]; if(st&&deptOf(st.process_name)==="PRODUCTION") await openLedger(jj.id,st.process_name); }
 }
 async function delStep(id){ if(!confirm("REMOVE THIS PROCESS STEP?")) return; await sb.from("erp_job_steps").delete().eq("id",id); await loadJobs(); render(); }
 async function addStep(jobId){
@@ -626,6 +633,7 @@ async function savePerson(id){
 
 /* ============ JOB LEDGER (PER PRODUCTION PROCESS) ============ */
 var QTYONLY=["CUTTING","CUT & FOLD"];
+var LEDGERREQ=["PRINTING","CUTTING","CUT & FOLD"];
 var LMODELS=["SATIN","DOUBLE SIDE SATIN","SINGLE SIDE WOVEN EDGE","DOUBLE SIDE WOVEN EDGE","TAFFETA","COTTON TAPE","ELASTIC"];
 function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
 function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||isSuper())); }
@@ -643,6 +651,7 @@ async function openLedger(id,proc,keep,draft){
   }
   S.fileUrls={id:id,list:fo}; S.ledger={id:id,proc:proc,row:draft||lr.data||{}}; render();
 }
+function stDone(j,n){ var st=j.steps.filter(function(x){return x.process_name===n;})[0]; return !!(st&&st.status==="DONE"); }
 function ledgerFilled(){ return ["lgm","lgs","lgc","lgr","lgb","lgn"].some(function(i){ var e=$(i); return e&&e.value; }); }
 async function switchLedger(id,proc){ if(ledgerFilled()&&!confirm("UNSAVED DATA OF THIS PROCESS WILL BE LOST. CONTINUE?")){ render(); return; } await openLedger(id,proc); }
 function gatherLedger(){
@@ -652,9 +661,10 @@ function gatherLedger(){
 function ledgerPage(){
   var j=S.jobs.filter(function(x){return x.id===S.ledgerJob;})[0]; if(!j||!canLedger()&&!canLedgerList()) return '<div class="card muted">NO LEDGER.</div>';
   var c=j.customer||{}, cur=S.ledger&&S.ledger.proc||"";
-  var names=deptSteps(j,"PRODUCTION").filter(function(x){return x.status==="DONE";}).map(function(x){return x.process_name;}); if(cur&&names.indexOf(cur)<0) names.push(cur);
+  var names=deptSteps(j,"PRODUCTION").map(function(x){return x.process_name;}); if(cur&&names.indexOf(cur)<0) names.push(cur);
   var h='<div class="card"><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div><div class="muted">'+esc(c.company||c.full_name||c.email||"")+'</div><h3 style="margin:14px 0 0">JOB LEDGER (FOR BILLING)</h3>';
-  h+='<label>PROCESS (ONLY FINISHED PROCESSES)</label><select onchange="switchLedger('+j.id+',this.value)">'+names.map(function(n){return '<option value="'+esc(n)+'"'+(n===cur?" selected":"")+'>'+esc(n)+'</option>';}).join("")+'</select>';
+  h+='<label>PROCESS</label><select onchange="switchLedger('+j.id+',this.value)">'+names.map(function(n){return '<option value="'+esc(n)+'"'+(n===cur?" selected":"")+'>'+esc(n)+(stDone(j,n)?'':' (PENDING)')+'</option>';}).join("")+'</select>';
+  if(S.pendingDone&&S.pendingDone.jobId===j.id&&S.pendingDone.proc===cur&&!stDone(j,cur)) h+='<div class="err" style="margin-top:10px">'+esc(cur)+' IS NOT MARKED DONE YET. SAVE THE LEDGER WITH A PHOTO TO MARK IT DONE.</div>';
   h+=ledgerHtml(j)+'<div style="margin-top:16px"><button class="btn sec" onclick="setTab(\'jobs\')">BACK TO JOBS</button>'+(canLedgerList()?' <button class="btn sec" onclick="setTab(\'ledgers\')">LEDGER LIST</button>':'')+'</div></div>';
   return h;
 }
@@ -683,7 +693,16 @@ async function saveLedger(jobId){
   var row=Object.assign({job_id:jobId,process:proc,updated_by:S.user.id,updated_at:new Date().toISOString()},gatherLedger());
   var r=await sb.from("erp_job_ledger").upsert(row,{onConflict:"job_id,process"});
   if(r.error){ S.ledger.row=Object.assign({},S.ledger.row,gatherLedger()); flash(r.error.message.indexOf("row-level security")>=0?"THIS PROCESS IS NOT DONE YET. MARK IT DONE FIRST.":r.error.message,1); render(); return; }
-  S.ledger={id:jobId,proc:proc,row:row}; flash("LEDGER SAVED FOR "+proc); render();
+  S.ledger={id:jobId,proc:proc,row:row};
+  var jb=S.jobs.filter(function(x){return x.id===jobId;})[0], st=jb&&jb.steps.filter(function(x){return x.process_name===proc;})[0], msg="LEDGER SAVED FOR "+proc;
+  if(st&&st.status!=="DONE"){
+    var pd=S.pendingDone&&S.pendingDone.stepId===st.id?S.pendingDone:null;
+    var ur=await sb.from("erp_job_steps").update({status:"DONE",note:pd?pd.note:(st.note||"")}).eq("id",st.id);
+    if(ur.error){ flash("LEDGER SAVED BUT "+proc+" NOT MARKED DONE: "+ur.error.message,1); render(); return; }
+    msg+=". "+proc+" MARKED DONE";
+    await loadJobs();
+  }
+  S.pendingDone=null; flash(msg); render();
 }
 async function loadLedgerList(){
   var r=await sb.from("erp_job_ledger").select("*, job:erp_jobs(job_no,title,customer:erp_profiles!customer_id(full_name,company,email))").order("updated_at",{ascending:false}).limit(300);
