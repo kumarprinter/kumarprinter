@@ -650,8 +650,8 @@ async function savePerson(id){
 }
 
 /* ============ JOB LEDGER (PER PRODUCTION PROCESS) ============ */
-var QTYONLY=["CUTTING","CUT & FOLD"];
-var LEDGERREQ=["PRINTING","CUTTING","CUT & FOLD"];
+var QTYONLY=["CUTTING","CUT & FOLD","XEROX","DIE CUT"];
+var LEDGERREQ=["PRINTING","CUTTING","CUT & FOLD","XEROX","DIE CUT"];
 var LMODELS=["SATIN","DOUBLE SIDE SATIN","SINGLE SIDE WOVEN EDGE","DOUBLE SIDE WOVEN EDGE","TAFFETA","COTTON TAPE","ELASTIC"];
 function canLedger(){ return !!(isStaff()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
 function canLedgerList(){ return !!(isAdmin()&&(S.profile.department==="PRODUCTION"||(isSuper()&&S.dept==="PRODUCTION"))); }
