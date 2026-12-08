@@ -195,7 +195,6 @@ function render(){
     return;
   }
   var tabs=[["jobs","JOBS"],["new","+ NEW JOB"]];
-  if(isSuper()) tabs.push(["msg","MESSAGES"+(pendMsgs().length?" ("+pendMsgs().length+")":"")]);
   if(isAdmin()){ tabs.push(["people","PEOPLE"]); tabs.push(["proc","PROCESSES"]); }
   var h=head()+'<nav>'+tabs.map(function(t){return '<button class="'+(S.tab===t[0]?"on":"")+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>';}).join("")+'</nav><main>';
   if(S.msg) h+='<div class="ok">'+esc(S.msg)+'</div>';
@@ -205,7 +204,6 @@ function render(){
   else if(S.tab==="new") h+=newView();
   else if(S.tab==="people") h+=peopleView();
   else if(S.tab==="proc") h+=procView();
-  else if(S.tab==="msg") h+=msgView();
   h+='</main>';
   a.innerHTML=h;
   if(S.tab==="new"){ drawNewAudio(); drawNewFiles(); }
@@ -387,7 +385,6 @@ function jobModal(){
   else al.forEach(function(a){ h+='<div class="pl"><audio controls preload="none" src="'+esc(a.url)+'"></audio><span class="muted">'+fmt(a.at)+'</span></div>'; });
   h+='<div class="rec" id="detrec"><button class="btn sec sm" id="rb" onclick="startRec(\'det\','+j.id+')">&#127908; RECORD VOICE NOTE</button><span id="rt"></span></div>';
   if(isStaff()){
-    if(j.status==="DONE") h+='<div class="muted" style="margin-top:12px">CUSTOMER MESSAGE: '+(j.customer_notified_at?'SENT '+fmt(j.customer_notified_at):'WAITING IN MESSAGES TAB (OFFICE WHATSAPP)')+'</div>';
     h+='<h4 style="margin:16px 0 4px">JOB STATUS</h4><div class="row"><select id="jst">'+["NEW","IN PROGRESS","DONE","DELIVERED","CANCELLED"].map(function(x){return '<option'+(x===j.status?" selected":"")+'>'+x+'</option>';}).join("")+'</select><button class="btn sm" style="flex:none" onclick="setJobStatus('+j.id+')">SAVE STATUS</button></div>';
   }
   h+='<div style="margin-top:16px;text-align:right"><button class="btn sec" onclick="closeJob()">CLOSE</button></div></div></div>';
@@ -655,37 +652,6 @@ async function saveLedger(jobId,quiet){
   S.ledger={id:jobId,row:row};
   if(!quiet){ flash("LEDGER SAVED"); render(); renderModalOnly(); }
 }
-function pendMsgs(){ return S.jobs.filter(function(j){ return j.status==="DONE"&&!j.customer_notified_at; }); }
-function waLink(j){
-  var c=j.customer||{}, ph=String(c.phone||"").replace(/\D/g,"");
-  if(ph.length===10) ph="91"+ph; if(ph.length<11) return "";
-  var t="JOB "+j.job_no+" ("+j.title+") IS FINISHED. PLEASE CONTACT US FOR DELIVERY. THANK YOU.";
-  return "https://wa.me/"+ph+"?text="+encodeURIComponent(t);
-}
-function msgRow(j,sent){
-  var c=j.customer||{}, w=waLink(j);
-  var h='<div class="card"><div class="jobtop"><div><div class="jno">'+esc(j.job_no)+'</div><div class="jt">'+esc(j.title)+'</div><div class="muted">'+esc(c.company||c.full_name||c.email||"")+' '+esc(c.phone||"")+'</div>'+(sent?'<div class="muted">SENT '+fmt(j.customer_notified_at)+'</div>':'')+'</div></div><div class="row" style="margin-top:8px">';
-  h+=w?'<button class="btn green sm" onclick="sendWA('+j.id+')">&#128172; '+(sent?'SEND AGAIN':'SEND ON WHATSAPP')+'</button>':'<span class="muted">NO VALID MOBILE. ADD IT IN PEOPLE - EDIT DETAILS.</span>';
-  if(!sent) h+='<button class="btn sec sm" onclick="markSent('+j.id+')">MARK SENT (NO MESSAGE)</button>';
-  return h+'</div></div>';
-}
-function msgView(){
-  var p=pendMsgs(), sent=S.jobs.filter(function(j){return j.status==="DONE"&&j.customer_notified_at;}).slice(0,10);
-  var h='<div class="card"><h3 style="margin-top:0">FINISHED JOBS - MESSAGE TO CUSTOMER</h3><p class="muted">THE MESSAGE GOES FROM THE WHATSAPP NUMBER LOGGED IN ON THIS PHONE / PC, SO EVERY CUSTOMER GETS IT FROM THE SAME OFFICE NUMBER. CLICK SEND, WHATSAPP OPENS WITH THE MESSAGE READY, THEN PRESS SEND IN WHATSAPP.</p></div>';
-  h+=p.length?p.map(function(j){return msgRow(j,false);}).join(""):'<div class="card muted">NO PENDING MESSAGES.</div>';
-  if(sent.length) h+='<h4 style="margin:16px 0 4px">RECENTLY SENT</h4>'+sent.map(function(j){return msgRow(j,true);}).join("");
-  return h;
-}
-async function markSent(id){
-  var r=await sb.from("erp_jobs").update({customer_notified_at:new Date().toISOString()}).eq("id",id);
-  if(r.error) flash(r.error.message,1); await loadJobs(); render();
-}
-async function sendWA(id){
-  var j=S.jobs.filter(function(x){return x.id===id;})[0]; if(!j) return;
-  var w=waLink(j); if(w) window.open(w,"_blank");
-  await markSent(id);
-}
-
 /* ============ ADMIN: PROCESSES ============ */
 function procDeptOpts(cur){ var l=isSuper()?["DESIGNING","PRODUCTION"]:[S.profile.department]; return l.map(function(d){ return '<option value="'+d+'"'+(d===cur?" selected":"")+'>'+d+'</option>'; }).join(""); }
 function procView(){
