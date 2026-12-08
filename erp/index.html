@@ -286,7 +286,7 @@ function timeLine(j,s,i){
 function finRow(j){
   var vs=visSteps(j), lab=(vs!==j.steps)?"SECTION ":"";
   var first=(vs.length&&vs[0].started_at)?vs[0].started_at:j.created_at;
-  var h='<tr><th>'+lab+'STARTED</th><td>'+fmt(first)+'</td></tr>';
+  var h=lab?'<tr><th>'+lab+'STARTED</th><td>'+fmt(first)+'</td></tr>':'';
   if(vs.length&&vs.every(function(x){ return x.status==="DONE"; })){
     var last=vs.reduce(function(m,x){ return new Date(x.done_at)>new Date(m)?x.done_at:m; }, vs[0].done_at);
     h+='<tr><th>'+lab+'FINISHED</th><td>'+fmt(last)+'</td></tr><tr><th>'+lab+'TOTAL TIME</th><td>'+fmtDur(first,last)+'</td></tr>';
@@ -344,6 +344,7 @@ async function openJob(id){
   if(canLedger()){ var lr=await sb.from("erp_job_ledger").select("*").eq("job_id",id).maybeSingle(); S.ledger={id:id,row:lr.data||{}}; }
   renderModalOnly();
 }
+document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&S.openJob) closeJob(); });
 function closeJob(){ S.openJob=null; stopRec(true); render(); }
 function renderModalOnly(){ var m=$("jm"); if(m) m.outerHTML=jobModal(); }
 function jobModal(){
