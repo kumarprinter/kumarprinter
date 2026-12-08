@@ -81,7 +81,8 @@ var BUCKET = "erp-audio";
 var FBUCKET = "erp-files";
 /* ================================== */
 
-var INVITE = /type=invite/.test(location.hash);
+var INVITE = /type=(invite|recovery)/.test(location.hash);
+var LINKERR = /error_code=|error=access_denied/.test(location.hash);
 var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 var S = { newFiles:[], draft:null, dept:"ALL", user:null, profile:null, tab:"jobs", jobs:[], processes:[], customers:[], people:[], filter:"OPEN", q:"", msg:"", err:"", openJob:null, newAudio:[], busy:false };
 var rec = { mr:null, chunks:[], stream:null, timer:null, secs:0 };
@@ -101,6 +102,7 @@ function up(v){ return String(v||"").toUpperCase().trim(); }
 
 /* ============ AUTH ============ */
 async function boot(){
+  if(LINKERR) flash("THE EMAIL LINK IS EXPIRED OR ALREADY USED. CLICK FORGOT PASSWORD AND OPEN ONLY THE NEWEST EMAIL.",1);
   var r = await sb.auth.getSession();
   S.user = r.data.session ? r.data.session.user : null;
   if(INVITE && S.user) S.recovery=true;
