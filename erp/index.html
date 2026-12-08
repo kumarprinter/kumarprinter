@@ -780,16 +780,37 @@ async function loadLedgerList(){
   if(r.error){ flash("COULD NOT LOAD LEDGER: "+r.error.message,1); return; }
   S.ledgerList=(r.data||[]).filter(function(x){ var st=((x.job&&x.job.steps)||[]).filter(function(t){return t.process_name===x.process;})[0]; return st&&st.status==="DONE"; });
 }
-function ledgerListView(){
-  var l=S.ledgerList||[];
-  var h='<div class="card"><h3 style="margin-top:0">JOB LEDGER</h3><p class="muted">FINISHED JOB DETAILS FOR BILLING, ONE LINE PER JOB AND PROCESS. CLICK A ROW TO VIEW THE DETAILS. EDIT CHANGES IT. RED UNBILLED BUTTON: CLICK ONCE WHEN BILLED, IT TURNS GREEN.</p>';
-  if(!l.length) return h+'<div class="muted">NO LEDGER ENTRIES YET.</div></div>';
-  h+='<table><tr><th>JOB</th><th>PROCESS</th><th>MODEL</th><th>SIDES</th><th>COLOURS</th><th>ROLLS</th><th>BREAKUP</th><th>SAVED</th><th>EDIT / BILLING</th></tr>';
+var LF={st:"UNBILLED",proc:"",q:"",from:"",to:""};
+function ledgerFiltered(){
+  var q=LF.q.toUpperCase(), f=LF.from?new Date(LF.from+"T00:00:00"):null, t=LF.to?new Date(LF.to+"T23:59:59"):null;
+  return (S.ledgerList||[]).filter(function(x){
+    if(LF.st==="UNBILLED"&&x.billed) return false;
+    if(LF.st==="BILLED"&&!x.billed) return false;
+    if(LF.proc&&x.process!==LF.proc) return false;
+    var d=new Date(x.updated_at); if(f&&d<f) return false; if(t&&d>t) return false;
+    if(q){ var jb=x.job||{}, c=jb.customer||{}; var tx=(jb.job_no+" "+jb.title+" "+(c.company||"")+" "+(c.full_name||"")+" "+(c.email||"")+" "+x.model+" "+x.breakup).toUpperCase(); if(tx.indexOf(q)<0) return false; }
+    return true;
+  });
+}
+function ledgerTable(){
+  var l=ledgerFiltered();
+  if(!l.length) return '<div class="card muted">NO LEDGER ENTRIES FOUND.</div>';
+  var h='<div class="card"><div class="muted" style="margin-bottom:6px">SHOWING '+l.length+' ENTRIES</div><table><tr><th>JOB</th><th>PROCESS</th><th>MODEL</th><th>SIDES</th><th>COLOURS</th><th>ROLLS</th><th>BREAKUP</th><th>SAVED</th><th>EDIT / BILLING</th></tr>';
   l.forEach(function(x){
     var jb=x.job||{}, c=jb.customer||{};
     h+='<tr style="cursor:pointer" onclick="openLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\',false,null,true)"><td><b>'+esc(jb.job_no)+'</b><div class="muted">'+esc(jb.title)+'<br>'+esc(c.company||c.full_name||c.email||"")+'</div></td><td>'+esc(x.process)+'</td><td>'+esc(x.model)+'</td><td>'+esc(x.sides)+'</td><td>'+esc(x.colours==null?"":x.colours)+'</td><td>'+esc(x.rolls==null?"":x.rolls)+'</td><td>'+esc(x.breakup).replace(/\n/g,"<br>")+'</td><td>'+fmt(x.updated_at)+'</td><td style="white-space:nowrap"><button class="btn sm" onclick="event.stopPropagation();editLedger('+x.job_id+',\''+esc(x.process).replace(/'/g,"\\'")+'\')">EDIT</button> '+billBtn(x.job_id,x.process,x.billed,isAdmin())+'</td></tr>';
   });
   return h+'</table></div>';
+}
+function ledgerListView(){
+  var procs=[]; (S.ledgerList||[]).forEach(function(x){ if(procs.indexOf(x.process)<0) procs.push(x.process); });
+  var sel=function(v,t){ return '<option value="'+v+'"'+(LF.st===v?" selected":"")+'>'+t+'</option>'; };
+  var h='<div class="card"><h3 style="margin-top:0">JOB LEDGER</h3><div class="row">';
+  h+='<div><label>BILLING</label><select onchange="LF.st=this.value;render()">'+sel("UNBILLED","UNBILLED (TO BILL)")+sel("BILLED","BILLED")+sel("ALL","ALL")+'</select></div>';
+  h+='<div><label>PROCESS</label><select onchange="LF.proc=this.value;render()"><option value="">ALL</option>'+procs.map(function(n){return '<option value="'+esc(n)+'"'+(LF.proc===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")+'</select></div>';
+  h+='<div><label>SAVED FROM</label><input type="date" value="'+esc(LF.from)+'" onchange="LF.from=this.value;render()"></div><div><label>SAVED TO</label><input type="date" value="'+esc(LF.to)+'" onchange="LF.to=this.value;render()"></div></div>';
+  h+='<div class="row" style="margin-top:8px"><input type="text" id="lfq" placeholder="SEARCH JOB NO / TITLE / CUSTOMER / MODEL" value="'+esc(LF.q)+'" oninput="LF.q=this.value;$(\'llt\').innerHTML=ledgerTable()"><button class="btn sec" style="flex:none" onclick="LF={st:\'UNBILLED\',proc:\'\',q:\'\',from:\'\',to:\'\'};render()">CLEAR</button></div></div>';
+  return h+'<div id="llt">'+ledgerTable()+'</div>';
 }
 
 /* ============ ADMIN: PROCESSES ============ */
